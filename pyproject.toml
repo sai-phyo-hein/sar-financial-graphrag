@@ -1,0 +1,41 @@
+[project]
+name = "sar-financial-graphrag"
+version = "0.1.0"
+description = "Case-centric SAR precedent knowledge graph from SEC filings for zero-shot revenue forecasting (LadybugDB + OpenRouter agents)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "edgartools>=4.0",
+    "huggingface-hub>=0.24",
+    "ladybug>=0.24.0",
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "python-dotenv>=1.0",
+    "requests>=2.31",
+    "tiktoken>=0.7",
+]
+
+[project.scripts]
+sar-graphrag = "sar_financial_graphrag.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8.0,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501", "B905"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

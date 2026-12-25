@@ -1,0 +1,131 @@
+"""OpenRouter client: chat + embeddings on one endpoint, with error-class-aware retries."""
+from __future__ import annotations
+
+import hashlib
+import time
+
+import numpy as np
+import requests
+
+from . import config as cfg
+from .cache import cache_get, cache_set
+from .runtime import API, API_LOCK, USAGE, warn
+
+EMBED_BATCH_SIZE = 64    # chunk the input list so one big call can't 400 on size
+
+class OpenRouterBadRequest(RuntimeError):
+    """A permanent 4xx (other than 429). Retrying fails identically, so it is raised at once,
+    carrying the response body so the real reason is visible."""
+
+def _require_key():
+    if not cfg.OPENROUTER_API_KEY:
+        raise RuntimeError("OPENROUTER_API_KEY is not set (put it in .env or the environment)")
+
+def openrouter_post(path, payload, max_retries=5, base_wait=2, timeout=180):
+    """POST to /chat/completions or /embeddings.
+
+    * 429, 5xx and network errors are TRANSIENT: retried with exponential backoff.
+    * Any other 4xx is PERMANENT: raised immediately as OpenRouterBadRequest.
+    Raises after exhausting retries rather than returning partial/None.
+    """
+    _require_key()
+    headers = {
+        "Authorization": f"Bearer {cfg.OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": cfg.OPENROUTER_REFERER,
+        "X-Title": cfg.OPENROUTER_TITLE,
+    }
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            with API_LOCK:
+                API["calls"] += 1
+                API["inflight"] += 1
+            try:
+                r = requests.post(f"{cfg.OPENROUTER_BASE}{path}", headers=headers, json=payload, timeout=timeout)
+            finally:
+                with API_LOCK:
+                    API["inflight"] -= 1
+            if r.status_code == 429:
+                wait = base_wait ** attempt
+                warn(f"[openrouter] rate-limited (429) on {path}; waiting {wait}s (attempt {attempt + 1}/{max_retries})")
+                time.sleep(wait)
+                last_err = RuntimeError("429 rate limited")
+                continue
+            if 400 <= r.status_code < 500:
+                raise OpenRouterBadRequest(
+                    f"OpenRouter {path} returned {r.status_code} (permanent, not retried). Response body: {r.text[:500]}"
+                )
+            r.raise_for_status()
+            return r.json()
+        except OpenRouterBadRequest:
+            raise
+        except Exception as e:
+            last_err = e
+            wait = base_wait ** attempt
+            warn(f"[openrouter] {path} attempt {attempt+1}/{max_retries} failed ({str(e)[:120]}); waiting {wait}s")
+            time.sleep(wait)
+    raise RuntimeError(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
+
+def chat_model(model, system_prompt, user_message, category, max_token=1024, temperature=0.0, provider=None):
+    """One chat completion on an explicit model. Returns (text, finish_reason)."""
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_message},
+        ],
+        "max_tokens": max_token,
+        "temperature": temperature,
+        "usage": {"include": True}
+    }
+    if provider:
+        payload["provider"] = provider
+    data = openrouter_post("/chat/completions", payload)
+    USAGE.record(category, data.get("usage", {}) or {})
+    choice = data.get("choices", [{}])[0]
+    return (choice.get("message", {}).get("content", ""), choice.get("finish_reason", ""))
+
+def or_chat(system_prompt, user_message, category, max_token=1024, temperature=0.0):
+    """Chat on CHAT_MODEL with the pinned provider. finish_reason == 'length' means truncated."""
+    return chat_model(cfg.CHAT_MODEL, system_prompt, user_message, category,
+                        max_token=max_token, temperature=temperature, provider=cfg.CHAT_PROVIDER)
+
+def or_judge(system_prompt, user_message, category="judge", max_tokens=1024):
+    """Chat on JUDGE_MODEL (no provider pin). Returns the text only."""
+    text, _ = chat_model(cfg.JUDGE_MODEL, system_prompt, user_message, category, max_token=max_tokens)
+    return text
+
+def or_embed(texts, category="embed"):
+    """Embed strings -> list of L2-normalized numpy vectors (dot == consine).
+
+    Batched (EMBED_BATCH_SIZE) and cache per string by content hash, so a failure partway
+    loses nothing already embedded. Empty strings becomes a single space (an empty element can
+    itself trigger a 400). Preserves input order and length.
+    """
+    if isinstance(texts, str):
+        texts = [texts]
+    safe = [(t[:8000 * 4] if (t and t.strip()) else " ") for t in texts]
+    out = [None] * len(safe)
+    pending = []
+    for i, s in enumerate(safe):
+        ck = f"emb_{cfg.EMBED_MODEL}_{hashlib.sha256(s.encode('utf-8')).hexdigest()}"
+        cached = cache_get(ck)
+        if cached is not None:
+            out[i] = np.asarray(cached["v"], dtype=np.float32)
+        else:
+            pending.append((i, s, ck))
+    for start in range(0, len(pending), EMBED_BATCH_SIZE):
+        chunk = pending[start:start + EMBED_BATCH_SIZE]
+        data = openrouter_post("/embeddings", {
+            "model": cfg.EMBED_MODEL,
+            "input": [s for (_i, s, _ck) in chunk],
+        })
+        USAGE.record(category, data.get("usage", {}) or {})
+        for (idx, _s, ck), item in zip(chunk, data.get("data", [])):
+            v = np.asarray(item.get("embedding", []), dtype=np.float32)
+            n = np.linalg.norm(v)
+            v = v / n if n > 0 else v
+            out[idx] = v
+            cache_set(ck, {"v": [float(x) for x in v]})
+    return out
