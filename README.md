@@ -268,6 +268,24 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Extraction check:* triples are judged against the filing text they came from, not against the case text, which is a
     list of the same triples. *Summary:* "supported" now requires McNemar p < 0.05.
   - *Cache:* entries are keyed by model and text version, so a pilot cache is not reused and extraction is paid again.
+- **Second audit (December 2026).** Changes that alter labels, facts or scoring:
+  - *Bank revenue:* the label used a bank's fee income (`RevenueFromContractWithCustomer...`) as its revenue. Order now: a
+    total line (`Revenues`, ...), then contract revenue, and for banks net interest income. Figures of different kinds
+    are never subtracted from each other.
+  - *Segment rows* are left out of the statement text: they carried the same name as the company total.
+  - *Pronouns* are replaced on whole words only ("it" was also replaced inside "profit").
+  - *MD&A* is taken from its heading, not from the last place its title is mentioned.
+  - *Actions:* only the closed taxonomy's types become nodes, and keywords match whole words (a share repurchase was typed
+    as an acquisition, anything "industrial" as R&D).
+  - *Support test* at extraction: a fact whose entity or figure does not occur in its source chunk is rejected.
+    `build_quality.json` reports the rejection rate, extracted figures against the statements, missing revenue lines and
+    windows, and the OTHER_ACTION share.
+  - *Entities:* two different `us-gaap` tags are never merged. Cases are ordered before merging, so a rebuild is repeatable.
+  - *Grounding:* the target's own ticker no longer counts as a cited precedent unless the reason says it is an earlier
+    window; every precedent a tool has shown may be cited, not only the last set; tickers must be in capitals.
+  - *Statistics:* every paired difference also has a firm-clustered interval and p-value, and H is shown per sector.
+  - *Models:* `AGENT_MODEL` sets the arms' model separately from the extraction model. `measure` uses the build's embedding model.
+  - *Failures:* an OpenRouter error inside a 200 response is retried, and an interrupted prediction run saves its finished rows.
 - **Dead code removed:** the superseded definitions from §6a/6b/7a/7b that the later patch cells overrode
   (the single-registry `EntityResolver`, the first `build_unified_graph`s, the original tools and agent loop,
   `retrieve_precedents`, the legacy 3-way `direction()`).

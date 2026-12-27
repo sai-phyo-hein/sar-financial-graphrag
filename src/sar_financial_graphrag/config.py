@@ -44,6 +44,12 @@ EMBED_MODEL = _env("EMBED_MODEL", "openai/text-embedding-3-small")
 # Provider pin for chat only (embeddings are served by a different provider).
 CHAT_PROVIDER = {"only": [p.strip() for p in _env("CHAT_PROVIDER_ONLY", "groq").split(",") if p.strip()],
                  "allow_fallbacks": _env_bool("CHAT_PROVIDER_ALLOW_FALLBACKS", True)}
+# The prediction arms all run on this one model; extraction and profiles stay on CHAT_MODEL. The proposal wants a
+# larger cutoff-safe model here. PREDICTION_MODEL_CUTOFF below must not be earlier than ITS training cutoff.
+AGENT_MODEL = _env("AGENT_MODEL", CHAT_MODEL)
+_agent_only = [p.strip() for p in _env("AGENT_PROVIDER_ONLY", "").split(",") if p.strip()]
+AGENT_PROVIDER = ({"only": _agent_only, "allow_fallbacks": CHAT_PROVIDER["allow_fallbacks"]} if _agent_only
+                  else (CHAT_PROVIDER if AGENT_MODEL == CHAT_MODEL else None))
 OPENROUTER_REFERER = _env("OPENROUTER_REFERER", "https://example.org/sar-concept-test")
 OPENROUTER_TITLE = _env("OPENROUTER_TITLE", "SAR H1 concept test")
 
@@ -124,7 +130,7 @@ PILOT_TICKERS = parse_tickers(_tickers_env or "pilot20") if not _STUDY else []
 N_HISTORICAL_WINDOWS = _env_int("N_HISTORICAL_WINDOWS", 4 if _STUDY else 3)   # must be > 0 or there are no precedents
 K_PRECEDENTS = 3
 
-# Conservative cutoff bound for CHAT_MODEL (llama-3.1-8b: Dec 2023). Every target result must be
+# Conservative cutoff bound for AGENT_MODEL (default llama-3.1-8b: Dec 2023). Every target result must be
 # filed after this date + margin, so no arm can have seen the outcome in pre-training.
 PREDICTION_MODEL_CUTOFF = date.fromisoformat(_env("PREDICTION_MODEL_CUTOFF", "2025-01-30"))
 CUTOFF_SAFETY_MARGIN_DAYS = _env_int("CUTOFF_SAFETY_MARGIN_DAYS", 180)

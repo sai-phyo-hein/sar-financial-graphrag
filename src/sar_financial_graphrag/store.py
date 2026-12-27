@@ -56,6 +56,15 @@ def drop_cases_from_other_runs():
         say(f" [cache] left out {n} cached case(s) that are not part of this run")
     return n
 
+def sort_stores():
+    """Order cases, targets and chunks by (ticker, date), so a rebuild gives the same graph."""
+    STATE.case_store.sort(key=lambda c: (c["ticker"], as_date(c["situation_date"])))
+    STATE.chunk_store.sort(key=lambda c: (c["ticker"], as_date(c["filing_date"])))   # stable: chunks keep their order
+    ordered = sorted(STATE.current_cases.items())
+    STATE.current_cases.clear()
+    STATE.current_cases.update(ordered)
+    STATE.case_outcome_index = None
+
 def case_exists(ticker, situation_date):
     return any(c["ticker"] == ticker and c["situation_date"] == situation_date for c in STATE.case_store)
 

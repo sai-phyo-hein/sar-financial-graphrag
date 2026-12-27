@@ -108,6 +108,36 @@ def deduplicate_triples(triples):
     return out
 
 
+_TAG_NAME = re.compile(r"[a-z][\w-]*[_:][A-Z]\w+$")
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _words(text):
+    return re.findall(r"[a-z]{3,}", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(text)).lower())
+
+
+def _significant(num):
+    """'653,615,000.0', '653.615' -> '653615': the same figure in any unit."""
+    s = num.replace(",", "")
+    return (s.rstrip("0").replace(".", "") if "." in s else s).strip("0")
+
+
+def is_supported(triple, chunk_text):
+    """The string-level support test (proposal, "Hallucination Control"): False if the entity has no lexical
+    support in the chunk it was extracted from, or its value's digits don't occur there. An XBRL tag must
+    occur as written; other names need one of their words, because the extractor may paraphrase."""
+    name = triple["object"]["name"]
+    if _TAG_NAME.match(name):
+        if name.lower() not in chunk_text.lower():
+            return False
+    elif words := _words(name):
+        have = {w[:4] for w in _words(chunk_text)}
+        if not any(w[:4] in have for w in words):
+            return False
+    value = _NUMBER.search(str(triple["properties"].get("value") or ""))
+    return value is None or _significant(value.group()) in {_significant(n) for n in _NUMBER.findall(chunk_text)}
+
+
 def _extract_chunk_content(content, ctx, ticker, role, file_date, chunk_id, budget=None, depth=0, max_depth=6):
     """Extract one piece of text; on truncation split it in half by lines and recurse at the
     same budget. If it can't split further, accept the partial result and log it loudly."""
@@ -149,13 +179,19 @@ def extract_triples(text, role, company_metadata, file_date, cache_key=None):
     text = resolve_pronouns(text, company_metadata, cache_key=f"{cache_key}_resolved" if cache_key else None)
     chunks = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
     ctx = format_company_metadata(company_metadata)
-    all_triples = []
+    all_triples, n_extracted = [], 0
     for ch in chunks:
-        all_triples.extend(_extract_chunk_content(ch["content"], ctx, ticker, role, file_date, ch["chunk_id"]))
+        got = _extract_chunk_content(ch["content"], ctx, ticker, role, file_date, ch["chunk_id"])
+        n_extracted += len(got)
+        all_triples.extend(tr for tr in got if is_supported(tr, ch["content"]))
     deduped = deduplicate_triples(all_triples)
     log_only(f"    {role}: {len(deduped)} triple(s) from {len(chunks)} chunk(s)")
+    n_rejected = n_extracted - len(all_triples)
+    if n_rejected:
+        log_only(f"    {role}: {n_rejected} of {n_extracted} triple(s) rejected by the support test")
     if cache_key is not None:
         cache_set(cache_key, deduped)
+        cache_set(f"{cache_key}_support", {"extracted": n_extracted, "rejected": n_rejected})
     return deduped
 
 
@@ -164,7 +200,9 @@ def serialize_triples(triples):
     for t in triples:
         line = f"{t['subject']['name']} {t['predicate']} {t['object']['name']}"
         props = t.get("properties", {})
-        shown = {k: props[k] for k in ("value", "reference_year") if k in props}
+        # a case spans four quarters, so the year alone does not say which period a figure is for
+        when = "period_end" if props.get("period_end") else "reference_year"
+        shown = {k: props[k] for k in ("value", when, "period_type", "yoy_pct") if props.get(k) not in (None, "", "unknown")}
         if shown:
             line += " (" + "; ".join(f"{k}={v}" for k, v in shown.items()) + ")"
         out.append(line)
@@ -172,6 +210,8 @@ def serialize_triples(triples):
 
 
 def build_case_text(situation_triples, action_triples):
-    """The retrieval text, embedded once per case (identical for every arm)."""
-    return ("SITUATION:\n" + serialize_triples(situation_triples)
-            + "\n\nACTION:\n" + serialize_triples(action_triples))[:cfg.MAX_CONTEXT_CHARS]
+    """The retrieval text, embedded once per case (identical for every arm). Each half has its own cap, so a
+    long situation can't push the actions out."""
+    cap = cfg.MAX_CONTEXT_CHARS // 2 - 20
+    return ("SITUATION:\n" + serialize_triples(situation_triples)[:cap]
+            + "\n\nACTION:\n" + serialize_triples(action_triples)[:cap])

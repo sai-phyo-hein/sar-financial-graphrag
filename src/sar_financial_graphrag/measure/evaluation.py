@@ -3,7 +3,8 @@ ladder read as paired differences with an exact McNemar test. No external stats 
 from __future__ import annotations
 
 import math
-from collections import Counter
+import random
+from collections import Counter, defaultdict
 
 from .. import config as cfg
 from ..runtime import say
@@ -86,11 +87,36 @@ def mcnemar_exact(b, c):
     return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
 
 
+def clustered(diffs_by_firm, z=1.96, draws=10000, seed=0):
+    """Firm-clustered inference on the mean paired difference: (ci95, p). The interval uses the cluster-
+    robust variance; the p-value flips the sign of whole firms at random (under H0 the arms are
+    exchangeable within a firm). Both allow any dependence between the targets of one firm."""
+    sums = [sum(d) for d in diffs_by_firm]
+    n, g = sum(len(d) for d in diffs_by_firm), len(sums)
+    if g < 2:
+        return None, None
+    mean = sum(sums) / n
+    se = math.sqrt(g / (g - 1) * sum((s - mean * len(d)) ** 2 for s, d in zip(sums, diffs_by_firm))) / n
+    moving = [s for s in sums if s]
+    if not moving:
+        return (mean - z * se, mean + z * se), 1.0
+    if len(moving) <= 13:   # few enough to enumerate
+        totals = [0]
+        for s in moving:
+            totals = [t + x for t in totals for x in (s, -s)]
+        p = sum(abs(t) >= abs(sum(moving)) for t in totals) / len(totals)
+    else:
+        rng = random.Random(seed)
+        hits = sum(abs(sum(s if rng.random() < 0.5 else -s for s in moving)) >= abs(sum(moving)) for _ in range(draws))
+        p = (hits + 1) / (draws + 1)
+    return (mean - z * se, mean + z * se), p
+
+
 def paired_delta_ci(rows, key_a, key_b, z=1.96, abstain_policy=None):
     """Accuracy(B) - Accuracy(A) on paired cases with a Wald CI on the paired differences.
     Primary rule pairs every scored case and counts an abstention as WRONG."""
     pol = abstain_policy or cfg.ABSTAIN_POLICY
-    diffs = []
+    diffs, by_firm = [], defaultdict(list)
     for r in rows:
         if r["actual"] is None:
             continue
@@ -98,6 +124,7 @@ def paired_delta_ci(rows, key_a, key_b, z=1.96, abstain_policy=None):
         if pol != "incorrect" and (pa is None or pb is None):
             continue
         diffs.append(int(pb is not None and pb == r["actual"]) - int(pa is not None and pa == r["actual"]))
+        by_firm[r.get("ticker")].append(diffs[-1])
     n = len(diffs)
     if n == 0:
         return None
@@ -106,19 +133,20 @@ def paired_delta_ci(rows, key_a, key_b, z=1.96, abstain_policy=None):
     se = math.sqrt(var / n)
     b = sum(1 for d in diffs if d < 0)
     c = sum(1 for d in diffs if d > 0)
+    ci_firm, p_firm = clustered(list(by_firm.values()), z)
     return {"n_paired": n, "delta": mean, "ci95": (mean - z * se, mean + z * se), "b_A_only": b, "c_B_only": c,
-            "mcnemar_p": mcnemar_exact(b, c)}
+            "mcnemar_p": mcnemar_exact(b, c), "n_firms": len(by_firm), "ci95_firm_clustered": ci_firm, "p_firm_clustered": p_firm}
 
 
 def independence_note(rows):
-    """Several targets per firm are not independent; these statistics are not clustered by firm yet."""
+    """Several targets per firm are not independent: says which statistics allow for it."""
     scored = [r for r in rows if r.get("actual") is not None]
     n_firms = len({r.get("ticker") for r in scored})
     if len(scored) <= n_firms:
         return None
     return (f"{len(scored)} targets come from {n_firms} firms (several per firm), so they are not independent. "
-            "Wilson intervals, the paired CIs and McNemar here treat every target as independent: they are NOT "
-            "clustered by firm and are too narrow / too optimistic.")
+            "Read the paired differences with their firm-clustered interval and p. The Wilson intervals and McNemar's "
+            "p treat every target as independent and are too optimistic.")
 
 
 def grounding_rate(rows, arm):
@@ -162,6 +190,10 @@ def evaluate(rows):
         "sar_vs_shuffled (meaning of the roles)": paired_delta_ci(rows, CONTROL[1], "sar_graph"),
         "shuffled_vs_untyped (formatting alone)": paired_delta_ci(rows, "simple_graph", CONTROL[1]),
     } if has_control else {}
+    # stability check: H within each sector cohort (descriptive, never a separate test)
+    cohorts = sorted({r["cohort"] for r in rows if r.get("cohort")})
+    ev["sar_vs_untyped_by_cohort"] = {c: paired_delta_ci([r for r in rows if r.get("cohort") == c], "simple_graph", "sar_graph")
+                                      for c in cohorts}
     ev["secondary_attempted_by_both"] = {
         "analogical_vs_plaintext": paired_delta_ci(rows, "plaintext", "analogical", abstain_policy="skip"),
         "untyped_vs_analogical": paired_delta_ci(rows, "analogical", "simple_graph", abstain_policy="skip"),
@@ -175,6 +207,13 @@ def _f(x, pct=False):
     if x is None:
         return "  n/a "
     return f"{x*100:5.1f}%" if pct else f"{x:6.3f}"
+
+
+def _firm_txt(d):
+    if d.get("p_firm_clustered") is None:
+        return ""
+    lo, hi = d["ci95_firm_clustered"]
+    return f"  | clustered by {d['n_firms']} firms: CI [{lo*100:+.1f}, {hi*100:+.1f}] p={d['p_firm_clustered']:.3f}"
 
 
 def print_evaluation(ev, majority_class):
@@ -201,7 +240,10 @@ def print_evaluation(ev, majority_class):
             continue
         lo, hi = d["ci95"]
         say(f"{name}: Δacc={d['delta']*100:+.1f} pts  95% CI [{lo*100:+.1f}, {hi*100:+.1f}]  "
-            f"discordant b={d['b_A_only']} c={d['c_B_only']}  McNemar exact p={d['mcnemar_p']:.3f}  (n={d['n_paired']})")
+            f"discordant b={d['b_A_only']} c={d['c_B_only']}  McNemar exact p={d['mcnemar_p']:.3f}  (n={d['n_paired']}){_firm_txt(d)}")
+    for c, d in ev["sar_vs_untyped_by_cohort"].items():
+        if d:
+            say(f"  sar_vs_untyped in {c}: Δacc={d['delta']*100:+.1f} pts (n={d['n_paired']}, {d['n_firms']} firms; descriptive)")
     say("Secondary (attempted-by-both pairing): " + "; ".join(
         f"{k} Δ={d['delta']*100:+.1f} p={d['mcnemar_p']:.2f} n={d['n_paired']}" if d else f"{k}: none"
         for k, d in ev["secondary_attempted_by_both"].items()))
@@ -221,10 +263,16 @@ def accuracy_counts(rows, key):
 
 def verdict(d, alpha=0.05):
     """Reads one ladder step (a ``paired_delta_ci`` result) by the acceptance criterion: supported only
-    if the paired difference is positive AND McNemar p < alpha."""
+    if the paired difference is positive AND McNemar p < alpha. Says so when that does not survive
+    clustering by firm."""
     if d is None:
         return "inconclusive (missing predictions)"
     tail = f"{d['delta']*100:+.1f} pts, McNemar p={d['mcnemar_p']:.3f}, n={d['n_paired']}"
+    p_firm = d.get("p_firm_clustered")
+    if p_firm is not None:
+        tail += f", firm-clustered p={p_firm:.3f}"
+        if d["mcnemar_p"] < alpha <= p_firm:
+            tail += " -- NOT significant once clustered by firm"
     if d["mcnemar_p"] < alpha:
         return f"{'supported' if d['delta'] > 0 else 'reversed'} ({tail})"
     return f"not significant ({tail})"

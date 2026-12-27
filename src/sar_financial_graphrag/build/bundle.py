@@ -15,7 +15,7 @@ import pickle
 import time
 
 from .. import config as cfg
-from ..runtime import say
+from ..runtime import say, warn
 from ..state import STATE
 
 FORMAT = 2
@@ -78,6 +78,11 @@ def load_build(run_id=None, path=None):
     if data.get("format") != FORMAT:
         raise RuntimeError(f"{path} was saved by an incompatible version (format {data.get('format')}, expected {FORMAT})")
     cfg.RUN_ID = data["run_id"]
+    # queries must be embedded, and cached source text looked up, with the models the build used
+    for name, saved in (("CHAT_MODEL", data.get("chat_model")), ("EMBED_MODEL", data.get("embed_model"))):
+        if saved and saved != getattr(cfg, name):
+            warn(f"[measure] {name}: using the build's {saved}, not {getattr(cfg, name)} (AGENT_MODEL is {cfg.AGENT_MODEL})")
+            setattr(cfg, name, saved)
     if data.get("tickers"):
         cfg.PILOT_TICKERS = data["tickers"]
     STATE.reset()

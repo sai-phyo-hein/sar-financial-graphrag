@@ -52,12 +52,15 @@ def openrouter_post(path, payload, max_retries=5, base_wait=2, timeout=180):
                 time.sleep(wait)
                 last_err = RuntimeError("429 rate limited")
                 continue
-            if 400 <= r.status_code < 500:
+            if 400 <= r.status_code < 500 and r.status_code != 408:   # 408 = upstream timeout, transient
                 raise OpenRouterBadRequest(
                     f"OpenRouter {path} returned {r.status_code} (permanent, not retried). Response body: {r.text[:500]}"
                 )
             r.raise_for_status()
-            return r.json()
+            data = r.json()
+            if not (data.get("choices") or data.get("data")):   # OpenRouter reports provider failures inside a 200
+                raise RuntimeError(f"no result in the response: {str(data.get('error') or data)[:200]}")
+            return data
         except OpenRouterBadRequest:
             raise
         except Exception as e:
@@ -91,6 +94,11 @@ def or_chat(system_prompt, user_message, category, max_tokens=4096, temperature=
     return chat_model(cfg.CHAT_MODEL, system_prompt, user_message, category,
                         max_tokens=max_tokens, temperature=temperature, provider=cfg.CHAT_PROVIDER)
 
+def or_agent(system_prompt, user_message, category, max_tokens=4096, temperature=0.0):
+    """Chat on AGENT_MODEL, the one model every prediction arm shares."""
+    return chat_model(cfg.AGENT_MODEL, system_prompt, user_message, category,
+                        max_tokens=max_tokens, temperature=temperature, provider=cfg.AGENT_PROVIDER)
+
 def or_judge(system_prompt, user_message, category="judge", max_tokens=1024):
     """Chat on JUDGE_MODEL (no provider pin). Returns the text only."""
     text, _ = chat_model(cfg.JUDGE_MODEL, system_prompt, user_message, category, max_tokens=max_tokens)
@@ -122,7 +130,7 @@ def or_embed(texts, category="embed"):
             "input": [s for (_i, s, _ck) in chunk],
         })
         USAGE.record(category, data.get("usage", {}) or {})
-        for (idx, _s, ck), item in zip(chunk, data["data"]):
+        for (idx, _s, ck), item in zip(chunk, data["data"], strict=True):
             v = np.asarray(item["embedding"], dtype=np.float32)
             n = np.linalg.norm(v)
             v = v / n if n > 0 else v

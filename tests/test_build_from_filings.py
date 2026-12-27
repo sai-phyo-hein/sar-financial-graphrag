@@ -69,8 +69,9 @@ def fake_world(tmp_path, monkeypatch):
         monkeypatch.setattr(cfg, k, v)
     monkeypatch.setattr(sf, "company", _company)
     root = "sar_financial_graphrag."
-    for m in ("extraction.triples", "extraction.chunking", "extraction.pronouns", "extraction.profiles", "agents.loop", "graph.registry"):
+    for m in ("extraction.triples", "extraction.chunking", "extraction.pronouns", "extraction.profiles", "graph.registry"):
         monkeypatch.setattr(root + m + ".or_chat", _chat)
+    monkeypatch.setattr(root + "agents.loop.or_agent", _chat)
     for m in ("store", "agents.retrieval", "agents.explore", "agents.explore_ladybug", "agents.case_tools", "graph.registry"):
         monkeypatch.setattr(root + m + ".or_embed", _embed)
     STATE.reset()

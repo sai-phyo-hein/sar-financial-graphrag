@@ -26,8 +26,9 @@ import json
 import re
 
 from .. import config as cfg
-from ..llm import or_chat
+from ..llm import or_agent
 from ..runtime import warn
+from ..state import STATE
 from ..utils import as_date
 from .cards import YEAR_RE
 from .case_tools import tool_compare, tool_precedent_cases, tool_precedent_chunks, tool_situation
@@ -219,18 +220,29 @@ def unsupported_figures(reason, evidence):
     return sorted(s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _found(s, k))
 
 
-def decision_is_grounded(reason, evidence, precedent_tickers):
+_OUTCOME_LINE = re.compile(r"\boutcome ?= ?(?:yes|no)\b", re.I)
+_OWN_WINDOW = re.compile(r"\b(?:resolved|outcomes?|earlier|precedents?)\b", re.I)
+
+
+def tickers_with_outcome(text):
+    """Companies whose resolved outcome a tool result shows (any tool, not only the precedent cards)."""
+    known = {c["ticker"] for c in STATE.case_store}
+    return {w for line in text.splitlines() if _OUTCOME_LINE.search(line) for w in re.findall(r"[A-Z][A-Z0-9.-]*", line)} & known
+
+
+def decision_is_grounded(reason, evidence, precedent_tickers, query_ticker=None):
     """Must cite numbers, all of which occur in ``evidence`` (the tool output the agent was shown, not
     its own notes, which it could have written wrongly), must not be a 'no data' rationale, and must
-    name a precedent ticker (or the target's own earlier window)."""
+    name a precedent ticker, in capitals ("way" is not WAY). Every reason names the target, so when the
+    precedent is the target's own earlier window the reason must also say it is one."""
     if not reason or NODATA_RE.search(reason):
         return False
     if not NUM_RE.search(reason):
         return False
     if unsupported_figures(reason, evidence):
         return False
-    return (any(re.search(rf"\b{re.escape(t)}\b", reason, re.I) for t in precedent_tickers)
-            or "own earlier window" in reason.lower())
+    cited = {t for t in precedent_tickers if re.search(rf"\b{re.escape(t)}\b", reason)}
+    return bool(cited - {query_ticker}) or (query_ticker in precedent_tickers and bool(_OWN_WINDOW.search(reason)))
 
 
 def future_dates(text, qd):
@@ -258,12 +270,12 @@ LEAK_REJECTED = ("REJECTED: this tool output contained a date after T-1, so the 
 
 
 def run_agent(agent_name, view, query_ticker, query_situation_date, category, chat=None, audit=None, shuffle=None):
-    """Returns (decision 'yes'|'no'|None, notes, n_calls). ``chat`` defaults to ``or_chat``.
+    """Returns (decision 'yes'|'no'|None, notes, n_calls). ``chat`` defaults to ``or_agent``.
     ``audit`` (a dict, optional) receives ``leak_rejections``, ``leaks`` [(tool, dates)] and ``grounded``:
     True for a decision that passed the grounding check, False for one converted to an abstention
     because it failed, None when the agent itself abstained. ``shuffle``: the run's ``RoleShuffle``, used
     only by an arm with ``shuffle_roles``."""
-    chat = chat or or_chat
+    chat = chat or or_agent
     audit = audit if audit is not None else {}
     audit.setdefault("leak_rejections", 0)
     audit.setdefault("leaks", [])
@@ -275,6 +287,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
     notes, n_calls, seen, repeat_streak = [], 0, {}, 0
     evidence = []   # what the tools really returned; decisions are checked against this
     state = {"precedents": None}
+    seen_precedents = {}   # tickers in the order they were shown
     nudged_abstain = False
 
     def _call(tool_name, kv):
@@ -303,6 +316,9 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
             out = out[:cfg.AGENT_RESULT_MAX_CHARS] + "\n...(truncated; narrow the call)"
         if not out.startswith("ERROR:"):
             evidence.append(out)
+            # every precedent shown so far may be cited, also after a later call replaced the current set
+            shown = [c["ticker"] for _, c in (state["precedents"] or [])]
+            seen_precedents.update(dict.fromkeys([*shown, *sorted(tickers_with_outcome(out))]))
         return out
 
     # seeded context: own situation, then precedents (both halves before any free move)
@@ -327,7 +343,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
             pending_result = pending.pop(0) if pending else None
             continue
 
-        prec_tickers = [c["ticker"] for _, c in (state["precedents"] or [])]
+        prec_tickers = list(seen_precedents)
         force = n_calls >= max_calls or repeat_streak >= cfg.AGENT_MAX_REPEATS
         if force:
             user = (f"{notes_block}\n\nNo more calls. From the notes, emit DECIDE|yes|<reason> or DECIDE|no|<reason> "
@@ -355,7 +371,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 return None, notes, n_calls
             d = parse_decision(f"decide|{verdict}")
             if d is not None:
-                if decision_is_grounded(reason, evidence, prec_tickers):
+                if decision_is_grounded(reason, evidence, prec_tickers, query_ticker):
                     audit["grounded"] = True
                     notes.append(f"DECISION: {d} -- {reason}")
                     return d, notes, n_calls

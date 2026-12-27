@@ -7,7 +7,7 @@ ACTION_TAXONOMY = {
     "PRICE_INCREASE":      r"price (increase|rise|hike)|raised prices|pricing action|higher (selling )?prices",
     "PRICE_DECREASE":      r"price (decrease|cut|reduction)|lower(ed)? prices|discount",
     "CAPACITY_EXPANSION":  r"capacity|new (plant|facility|line|store|branch)|expan(d|sion) (of )?(production|capacity|facilit)|opened",
-    "CAPACITY_REDUCTION":  r"clos(ed|ure|ing)|shut ?down|idle|consolidat",
+    "CAPACITY_REDUCTION":  r"clos(ed|ure|ing)|shut ?down|idled?|consolidat(e|ed|ing|ion of) (?:\w+ ){0,2}(facilit|plant|operation|site|branch|store|warehouse)",
     "ACQUISITION":         r"acqui(re|red|sition)|purchase of|bought",
     "DIVESTITURE":         r"divest|sold (the|its)|disposal|sale of (the )?(business|segment|unit)|exit(ed)? (the )?(business|segment)",
     "MARKET_ENTRY":        r"enter(ed|ing)? (the |a )?(new )?market|expanded into|launched in|new (geograph|region|countr)",
@@ -29,7 +29,8 @@ ACTION_TAXONOMY = {
     "CONTRACT_WIN":        r"awarded|contract (win|award)|signed (a )?contract|new customer",
     "LITIGATION":          r"lawsuit|litigation|settle(d|ment)|legal proceeding",
 }
-_ACTION_RX = {k: re.compile(v, re.I) for k, v in ACTION_TAXONOMY.items()}
+# whole-word starts: "trial" is not in "industrial", "purchase of" not in "repurchase of"
+_ACTION_RX = {k: re.compile(rf"\b(?:{v})", re.I) for k, v in ACTION_TAXONOMY.items()}
 
 
 def classify_action(predicate, obj_name, extra_text=""):
@@ -40,3 +41,10 @@ def classify_action(predicate, obj_name, extra_text=""):
         if rx.search(text):
             return k
     return "OTHER_ACTION"
+
+
+def action_type(raw, predicate, obj_name):
+    """The taxonomy type of an action. The extractor's own ``action_type`` counts only if it is a type of the
+    closed taxonomy; anything else is classified from the text, so no invented type becomes a node."""
+    k = re.sub(r"[^A-Z]+", "_", str(raw or "").upper()).strip("_")
+    return k if k in ACTION_TAXONOMY else classify_action(predicate, obj_name)

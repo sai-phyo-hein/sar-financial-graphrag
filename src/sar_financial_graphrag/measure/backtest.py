@@ -114,8 +114,16 @@ def predict():
     with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(arm_names())} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
         with futures.ThreadPoolExecutor(max_workers=cfg.MAX_PREDICT_WORKERS) as ex:
             futs = {ex.submit(predict_one_ticker, it, shuffle): it[0] for it in items}
-            for f in futures.as_completed(futs):
-                st.step(f.result())
+            try:
+                for f in futures.as_completed(futs):
+                    st.step(f.result())
+            except BaseException:   # keep what has been paid for, and stop paying for the rest
+                ex.shutdown(wait=False, cancel_futures=True)
+                with STATE.rows_lock:
+                    path = write_json("results_partial.json", {"rows": list(STATE.rows)})
+                warn(f"prediction stopped early; {len(STATE.rows)} finished target(s) saved to {path}")
+                raise
+    STATE.rows.sort(key=lambda r: r["target_id"])   # threads finish in any order
     rows = STATE.rows
     acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "plaintext_correct", "analogical_correct", "simple_correct",
                                                  "sar_correct", "shuffled_correct", "fullctx_correct")}
@@ -133,6 +141,8 @@ def predict():
         "n_firms": len({r["ticker"] for r in rows}),
         "independence_note": independence_note(rows),
         "leak_rejections": {a: sum(r.get("leak_rejections", {}).get(a, 0) for r in rows) for a in arm_names()},
+        "models": {"extraction": cfg.CHAT_MODEL, "agents": cfg.AGENT_MODEL, "embedding": cfg.EMBED_MODEL,
+                   "prediction_cutoff": str(cfg.PREDICTION_MODEL_CUTOFF)},
         "usage": USAGE.as_dict(),
     }
     write_json("results.json", {"summary": STATE.summary, "rows": rows})

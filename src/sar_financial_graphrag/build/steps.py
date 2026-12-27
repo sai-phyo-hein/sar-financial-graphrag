@@ -24,14 +24,24 @@ from ..runtime import Stage, log_only, say, warn
 from ..sec.filings import form_of, get_company_metadata, get_historical_windows, get_target_chains
 from ..sec.statements import (
     build_sar_texts,
+    cap_text,
     clean_statement_text,
     drift_adjusted_sign,
     income_statement_df,
 )
 from ..state import STATE
-from ..store import add_case, add_chunks_for_case, drop_cases_from_other_runs, load_case_store, save_case_store, target_key
+from ..store import (
+    add_case,
+    add_chunks_for_case,
+    drop_cases_from_other_runs,
+    load_case_store,
+    save_case_store,
+    sort_stores,
+    target_key,
+)
 from ..utils import as_date
 from .bundle import save_build
+from .quality import build_quality_report
 
 
 # ---------- plan -------------------------------------------------------------------------------
@@ -87,6 +97,9 @@ def plan(tickers=None):
     PILOT_TICKERS, as listed."""
     STATE.plans = []
     if cfg.SAMPLING == "study" and tickers is None:
+        if not cfg.DATA_FREEZE_DATE:
+            warn("[sampling] DATA_FREEZE_DATE is not set, so it is today: a run on another day can draw other targets. "
+                 "Fix the date before the confirmatory run.")
         from .sampling import load_study_firms, plan_cohorts
         if not os.path.exists(cfg.STUDY_FIRMS):
             raise FileNotFoundError(f"study firm list {cfg.STUDY_FIRMS} not found: run `sar-graphrag draw-study-firms`, "
@@ -127,7 +140,7 @@ def _attach_result_statements(ticker, situation_date, result_filing_obj, result_
     with STATE.case_store_lock:
         for c in STATE.case_store:
             if c["ticker"] == ticker and as_date(c["situation_date"]) == sd and not c.get("result_stmt_text"):
-                c["result_stmt_text"] = txt[:cfg.MAX_CONTEXT_CHARS]
+                c["result_stmt_text"] = cap_text(txt, cfg.MAX_CONTEXT_CHARS)
                 c["result_form"] = result_form
                 c["situation_form"] = situation_form
                 c["target_label"] = list(target_label) if target_label else None
@@ -233,6 +246,7 @@ def populate(plans=None):
                 msg = f.result()
                 st.step(_populate_summary(msg), detail=msg)
     drop_cases_from_other_runs()
+    sort_stores()   # threads finish in any order; entity merging and ties depend on case order
     say(f"Case store now holds {len(STATE.case_store)} precedent case(s).")
     checkpoint("populate")
 
@@ -263,6 +277,7 @@ def build_graph():
         write_run(db_path, STATE.case_graph, STATE.unified_graph, STATE.chunk_store, fresh=True)
     except Exception as e:
         raise RuntimeError(f"[ladybug] writing the graph database {db_path} failed ({type(e).__name__}: {e})") from e
+    build_quality_report()
     save_build()
     checkpoint("graph")
     pool_diagnostic()

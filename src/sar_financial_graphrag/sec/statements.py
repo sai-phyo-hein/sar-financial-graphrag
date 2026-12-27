@@ -14,15 +14,47 @@ from ..utils import as_date
 _XBRL_METADATA_COLUMNS = {"level", "weight", "abstract", "decimals", "scale",
                             "sign", "preferred_sign", "order", "depth"}
 
-# Best-effort revenue concept priority (some bank filings have no plain "Revenue" line).
-REVENUE_CONCEPT_PRIORITY = [
-    "revenuefromcontractwithcustomer", "totalrevenue", "revenues", "revenue",
-    "interestandfeeincome", "interestincomeexpensenet", "netinterestincome",
-    "interestanddividendincomeoperating", "totalinterestincome"
-]
+# Revenue is the company's TOTAL. A concept's family says what it measures; figures of different families
+# are never compared. Within a family the first match in this order wins.
+_TOTAL_REVENUE = ("revenues", "totalrevenues", "totalrevenue", "totalnetrevenues", "totalnetrevenue", "salesrevenuenet",
+                  "revenue", "netrevenues", "netrevenue", "revenuesnetofinterestexpense")
+# Only banks have these lines. Their contract revenue is fee income, a small part of revenue, so without a
+# total line a bank is measured by net interest income (or, failing that, total interest income).
+_BANK_LINES = ("noninterestincome", "interestanddividendincomeoperating")
+_BANK_REVENUE = (("interestincomeexpensenet", "net interest income"), ("netinterestincome", "net interest income"),
+                 ("interestanddividendincomeoperating", "interest income"), ("interestandfeeincome", "interest income"),
+                 ("totalinterestincome", "interest income"))
 
-# contain "revenue" but are not revenue
-_NOT_REVENUE = re.compile(r"costof|deferredrevenue|percent")
+# contain "revenue" but are not the company's revenue
+_NOT_REVENUE = re.compile(r"costof|deferred|unearned|percent|nonoperating|otherrevenue|relatedpart")
+
+
+def _local_name(concept):
+    """us-gaap_SalesRevenueNet -> salesrevenuenet"""
+    return re.sub(r"[^a-z0-9]", "", re.split(r"[_:]", str(concept), maxsplit=1)[-1].lower())
+
+
+def _revenue_rank(name, is_bank):
+    """(order, family) of a concept, or None if it is not a revenue measure."""
+    if _NOT_REVENUE.search(name):
+        return None
+    if name in _TOTAL_REVENUE:
+        return _TOTAL_REVENUE.index(name), "revenue"
+    if is_bank:
+        for i, (want, family) in enumerate(_BANK_REVENUE):
+            if name == want:
+                return 100 + i, family
+        return None
+    if name.startswith("revenuefromcontractwithcustomer"):
+        return 50, "revenue"
+    return (60, "revenue") if "revenue" in name else None
+
+
+def company_totals(df):
+    """The statement without its breakdown rows: edgartools repeats a concept once per segment or product
+    under the same name, which can't be told apart from the company total once flattened to text."""
+    return df[~df["dimension"].fillna(False).astype(bool)] if "dimension" in df.columns else df
+
 
 def statement_df(financials_obj, name):
     import pandas as pd
@@ -56,6 +88,7 @@ def clean_statement_text(df):
     """Wide-to-long: one line per (concept, period); the period goes LAST so it never fuses
     onto the entity name and each line survives chunk boundaries on its own."""
     import pandas as pd
+    df = company_totals(df)
     label_col = find_label_column(df)
     numeric_cols = numeric_value_columns(df, label_col)
     if label_col is None or not numeric_cols:
@@ -71,20 +104,24 @@ def clean_statement_text(df):
             lines.append(f"{concept} was {val}, as of {col}.")
     return "\n".join(lines)
 
+_MDA_END = {"7": r"item\s*7a\.?\s*quantitative|item\s*8\.?\s*financial\s+statements", "2": r"item\s*3\.?\s*quantitative"}
+
+
 def extract_mda_text(filing_obj, max_chars=8000):
+    """The MD&A section. The title also appears in the table of contents and in cross-references (a 10-Q
+    often points to "Item 7. Management's Discussion" of the last 10-K), so among the places where it
+    starts a line the one followed by the longest section wins."""
     full = filing_obj.doc.text()
-    item7 = [m.start() for m in re.finditer(r"item\s*7\.?\s*management.s\s+discussion", full, re.I)]
-    item2 = [m.start() for m in re.finditer(r"item\s*2\.?\s*management.s\s+discussion", full, re.I)]
-    if item7:
-        matches, nxt = item7, r"item\s*7a\.?\s*quantitative|item\s*8\.?\s*financial\s+statements"
-    elif item2:
-        matches, nxt = item2, r"item\s*3\.?\s*quantitative"
-    else:
+    found = []
+    for m in re.finditer(r"item\s*([27])\.?\s*management.s\s+discussion", full, re.I):
+        end = re.search(_MDA_END[m.group(1)], full[m.end():], re.I)
+        stop = m.end() + end.start() if end else len(full)
+        heading = not full[full.rfind("\n", 0, m.start()) + 1:m.start()].strip(" \t|#*")
+        found.append((heading, end is not None, stop - m.start(), m.start(), stop))
+    if not found:
         return full[8000:8000 + max_chars]
-    start = matches[-1]
-    m = re.search(nxt, full[start:], re.I)
-    end = start + m.start() if m else start + max_chars
-    return full[start:end][:max_chars]
+    _, _, _, start, stop = max(found)
+    return full[start:stop][:max_chars]
 
 _PERIOD_COLUMN = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\s*\((\w+)\))?$")
 
@@ -105,8 +142,8 @@ def current_period_column(cols):
     return col, kind
 
 def revenue_candidates(filing_obj):
-    """(kind, [(concept, value)]): revenue concepts with a value for the filing's OWN period, by
-    priority. A concept that only has a prior-year comparative is not a candidate."""
+    """(kind, [(concept, value, family)]): revenue concepts with a value for the filing's OWN period, best
+    first. A concept that only has a prior-year comparative is not a candidate."""
     import pandas as pd
     try:
         df = income_statement_df(filing_obj)
@@ -117,39 +154,44 @@ def revenue_candidates(filing_obj):
     numeric_cols = numeric_value_columns(df, label_col)
     if label_col is None or not numeric_cols:
         return None, []
-    if "dimension" in df.columns:   # company totals only, never a segment's or product's revenue
-        df = df[~df["dimension"].fillna(False).astype(bool)]
+    df = company_totals(df)
     col, kind = current_period_column(numeric_cols)
-    out = {}
-    for want in REVENUE_CONCEPT_PRIORITY:
-        for _, row in df.iterrows():
-            concept = str(row[label_col]).lower().replace("_", "").replace("-", "").replace(" ", "")
-            if want in concept and not _NOT_REVENUE.search(concept) and not pd.isna(row[col]):
-                out.setdefault(concept, float(row[col]))
-    return kind, list(out.items())
+    named = [(_local_name(row[label_col]), row[col]) for _, row in df.iterrows() if not pd.isna(row[col])]
+    is_bank = any(n in _BANK_LINES for n, _ in named)
+    ranked = {}
+    for i, (name, value) in enumerate(named):
+        rank = _revenue_rank(name, is_bank)
+        if rank and name not in ranked:
+            ranked[name] = (rank[0], i, float(value), rank[1])
+    return kind, [(n, v, fam) for n, (_, _, v, fam) in sorted(ranked.items(), key=lambda kv: kv[1][:2])]
 
 def revenue_value(filing_obj):
-    """The filing's own-period value of its highest-priority revenue concept, or None."""
+    """The filing's own-period value of its best revenue concept, or None."""
     _, cands = revenue_candidates(filing_obj)
     return cands[0][1] if cands else None
 
 def comparable_revenues(*filing_objs):
     """One revenue figure per filing, measured the same way in all of them, so the label never
     subtracts different things: same period length, and the same concept whenever one is reported in
-    every filing. Falls back to each filing's own best concept (a company can change its tag). A
-    period-length mismatch gives all None, which leaves the case without a label."""
+    every filing. Falls back to each filing's own best concept (a company can change its tag) if they are
+    of the same family. Otherwise all None, which leaves the case without a label."""
     found = [revenue_candidates(f) for f in filing_objs]
     if any(not c for _, c in found):
         return [c[0][1] if c else None for _, c in found]
     if len({"quarter" if k == "plain" else k for k, _ in found}) > 1:   # untagged = a quarter of unusual length
         log_only(f" revenue: period lengths differ ({[k for k, _ in found]}) -- not comparable, no label")
         return [None] * len(found)
-    values = [dict(c) for _, c in found]
-    for concept, _ in found[-1][1]:
-        if all(concept in v for v in values):
-            return [v[concept] for v in values]
-    log_only(f" revenue: no shared concept ({[c[0][0] for _, c in found]}) -- using each filing's own")
-    return [c[0][1] for _, c in found]
+    values = [{n: v for n, v, _ in c} for _, c in found]
+    best = [c[0] for _, c in found]
+    if len({name for name, _, _ in best}) > 1:
+        for concept, _, _ in found[-1][1]:
+            if all(concept in v for v in values):
+                return [v[concept] for v in values]
+        if len({fam for _, _, fam in best}) > 1:
+            log_only(f" revenue: concepts not comparable ({[n for n, _, _ in best]}), no label")
+            return [None] * len(found)
+        log_only(f" revenue: no shared concept ({[n for n, _, _ in best]}) -- using each filing's own")
+    return [v for _, v, _ in best]
 
 def drift_adjusted_sign(prev, base, current):
     """Binary target: sign of the drift-adjusted change (Ou & Penman 1989; Hunt, Myers & Myers

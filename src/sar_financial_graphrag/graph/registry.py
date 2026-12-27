@@ -17,6 +17,7 @@ HIGH_CONFIDENCE_THRESHOLD = 0.95
 LLM_REFINEMENT_THRESHOLD = 0.65
 DIGIT_GUARD_THRESHOLD = 0.999
 LLM_PAIR_BATCH = 40
+_STANDARD_TAG = re.compile(r"us-gaap[_:]\w+$", re.I)
 
 REG_PROMPTS = {
     "entity": (
@@ -127,7 +128,7 @@ class Registry:
             else:
                 norm.append((str(it).strip(), ""))
         unique = list(dict.fromkeys(n for n in norm if n[0]))
-        todo = [n for n in unique if n[0] not in self.cache]
+        todo = sorted((n for n in unique if n[0] not in self.cache), key=lambda n: not _STANDARD_TAG.match(n[0]))
         pending = []
         if todo:
             # several labels can share one name; embed each name once
@@ -137,7 +138,8 @@ class Registry:
                 if name in self.cache:
                     continue
                 v = np.asarray(vec_by_name[name], dtype=np.float32)
-                j, sim = self._nearest(v)
+                # a standard tag is a metric of its own, however similar another name is; other names may join it
+                j, sim = (None, -1.0) if _STANDARD_TAG.match(name) else self._nearest(v)
                 has_digit = bool(re.search(r"\d", name)) or (j is not None and j >= 0 and re.search(r"\d", self.names[j]))
                 auto = DIGIT_GUARD_THRESHOLD if has_digit else self.high
                 if j is not None and j >= 0 and sim >= auto:
@@ -168,7 +170,7 @@ class Registry:
                 self._alias[cid] = t
                 rec["method"] = "llm_merge"
                 rec["cid"] = t
-                if canonv == "B" and self.names[t] != name:
+                if canonv == "B" and self.names[t] != name and not _STANDARD_TAG.match(self.names[t]):
                     self.change_log.append({"kind": self.kind, "old_canonical": self.names[t], "new_canonical": name})
                     self.names[t] = name
                     self.labels[t] = label or self.labels[t]

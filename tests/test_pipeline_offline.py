@@ -31,7 +31,7 @@ def test_predict_with_scripted_model(world, monkeypatch):
             return "NOTE|" + " ".join(user.split("Tool result:", 1)[1].split())[:300], "stop"
         return "DECIDE|yes|TGT YoY +12.0% like AAA +10.0% which resolved yes", "stop"
 
-    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_chat", fake_chat)
+    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_agent", fake_chat)
     monkeypatch.setattr(cfg, "RUN_FULLCTX", False)
     rows = measure.predict()
     assert rows[0]["sar_graph"] == "yes" and rows[0]["simple_graph"] == "yes"
@@ -54,7 +54,7 @@ def test_measure_runs_from_a_saved_build_in_a_fresh_state(world, monkeypatch):
             return "NOTE|" + " ".join(user.split("Tool result:", 1)[1].split())[:300], "stop"
         return "DECIDE|yes|TGT YoY +12.0% like AAA +10.0% which resolved yes", "stop"
 
-    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_chat", fake_chat)
+    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_agent", fake_chat)
     monkeypatch.setattr(cfg, "RUN_FULLCTX", False)
     monkeypatch.setattr(cfg, "RUN_VERIFY", False)
     measure.run_measure()                         # no run id: picks the latest saved build
@@ -78,11 +78,11 @@ def test_several_targets_per_firm(world, monkeypatch):
             return "NOTE|" + " ".join(user.split("Tool result:", 1)[1].split())[:300], "stop"
         return "DECIDE|yes|YoY +12.0% like AAA which resolved yes", "stop"
 
-    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_chat", fake_chat)
+    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_agent", fake_chat)
     monkeypatch.setattr(cfg, "RUN_FULLCTX", False)
     rows = measure.predict()
     assert sorted(r["target_id"] for r in rows) == ["BBB@2024-06-01", "BBB@2025-06-01", f"TGT@{world['t1']}"]
-    assert "NOT clustered by firm" in STATE.summary["independence_note"]
+    assert "firm-clustered interval" in STATE.summary["independence_note"]
     # targets' own outcomes never feed the majority baseline: only AAA's historical "yes" remains
     assert STATE.majority_class == "yes" and STATE.base_rate == 1.0
 

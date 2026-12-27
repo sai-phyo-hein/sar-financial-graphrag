@@ -33,4 +33,5 @@ def run_fullcontext(view, query_ticker, query_situation_date, category="fullctx"
     if m:
         return m.group(1), len(view["edges"])
     low = resp.lower()
-    return ("yes" if "yes" in low else ("no" if "no" in low else None)), len(view["edges"])
+    yes, no = (re.search(rf"\b{w}\b", low) is not None for w in ("yes", "no"))
+    return ("yes" if yes and not no else "no" if no and not yes else None), len(view["edges"])   # both or neither: abstain

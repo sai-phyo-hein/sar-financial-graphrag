@@ -122,11 +122,11 @@ def test_pilot_sets_are_opt_in(monkeypatch):
     assert cfg.PILOT_TICKERS == ["ABC", "XYZ"]
 
 
-def test_unclustered_statistics_are_flagged_and_majority_ignores_targets():
+def test_dependence_between_targets_is_flagged_and_majority_ignores_targets():
     rows = [{"ticker": t, "actual": a, "naive": "no", "plaintext": "yes", "analogical": "yes", "simple_graph": a, "sar_graph": a}
             for t, a in (("A", "yes"), ("A", "no"), ("B", "yes"))]
     ev = evaluate(rows)
-    assert ev["n_firms"] == 2 and "NOT clustered by firm" in ev["independence_note"]
+    assert ev["n_firms"] == 2 and "firm-clustered interval" in ev["independence_note"]
     assert independence_note(rows[:1]) is None
     store = [{"ticker": "A", "situation_date": date(2024, 1, 1), "result": "no"},
              {"ticker": "A", "situation_date": date(2025, 1, 1), "result": "yes"},

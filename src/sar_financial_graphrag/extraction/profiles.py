@@ -33,8 +33,7 @@ from __future__ import annotations
 import math
 import re
 
-from .. import config as cfg
-from ..cache import cache_get, cache_set
+from ..cache import cache_get, cache_set, case_key
 from ..llm import or_chat
 from ..runtime import log_only
 from ..utils import as_date
@@ -123,7 +122,7 @@ def parse_profile(text):
 
 def build_profile(ticker, situation_date, triples, chat=None):
     """Factor profile of one case (cached per ticker + situation date)."""
-    key = f"profile_v{PROFILE_VERSION}_{ticker}_{as_date(situation_date)}_{cfg.CHAT_MODEL}"
+    key = case_key(ticker, as_date(situation_date), f"profile{PROFILE_VERSION}")   # new case text, new profile
     hit = cache_get(key)
     if hit is not None:
         return hit

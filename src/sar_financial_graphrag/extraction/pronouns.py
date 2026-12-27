@@ -6,6 +6,8 @@ lines without an edit are byte-for-byte unchanged (numbers can't be altered). Un
 """
 from __future__ import annotations
 
+import re
+
 from ..cache import cache_get, cache_set
 from ..llm import or_chat
 from ..runtime import log_only
@@ -61,14 +63,16 @@ def parse_replacement_instructions(response, n_lines):
 
 
 def apply_replacements(lines, instructions):
-    """Apply edits in place; returns the number skipped (text not found on the named line)."""
+    """Apply edits in place, on whole words only ("it" never inside "profit"); returns the number skipped.
+    An edit is skipped when its text is not on the named line, or when it would touch a number."""
     skipped = 0
     for line_num, exact_text, replacement in instructions:
         idx = line_num - 1
-        if exact_text not in lines[idx]:
+        if re.search(r"\d", exact_text):
             skipped += 1
             continue
-        lines[idx] = lines[idx].replace(exact_text, replacement)
+        lines[idx], n = re.subn(rf"(?<!\w){re.escape(exact_text)}(?!\w)", lambda _m, r=replacement: r, lines[idx])
+        skipped += n == 0
     return skipped
 
 

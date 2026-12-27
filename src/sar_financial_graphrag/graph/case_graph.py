@@ -24,7 +24,7 @@ import numpy as np
 
 from ..runtime import Stage
 from ..utils import as_date
-from .taxonomy import classify_action
+from .taxonomy import action_type
 
 META_PATH_WEIGHTS = {"metric_sign": 0.40, "action_type": 0.20, "cites": 0.05, "sector": 0.10,
                      "same_period": 0.20, "embedding": 0.05}
@@ -104,7 +104,7 @@ def build_case_graph(cases, registries):
             except (TypeError, ValueError):
                 v = None
             if role == "action":
-                atype = p.get("action_type") or classify_action(t["predicate"], o["name"])
+                atype = action_type(p.get("action_type"), t["predicate"], o["name"])
                 au = add_node(f"A:{atype}", name=atype, kind="ActionType")
                 add_edge(cid, au, "TOOK", {"ticker": tk, "description": f"{t['predicate']} {o['name']}", "target": ename,
                                           "target_kind": elab, "date": p.get("file_date"), "original_predicate": t["predicate"]})

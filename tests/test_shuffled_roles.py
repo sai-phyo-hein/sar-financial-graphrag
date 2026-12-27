@@ -109,7 +109,7 @@ def test_measure_reports_the_control_apart_from_the_hypothesis(world, monkeypatc
             return "NOTE|" + " ".join(user.split("Tool result:", 1)[1].split())[:300], "stop"
         return "DECIDE|yes|TGT YoY +12.0% like AAA +10.0% which resolved yes", "stop"
 
-    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_chat", fake_chat)
+    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_agent", fake_chat)
     monkeypatch.setattr(cfg, "RUN_FULLCTX", False)
     monkeypatch.setattr(cfg, "RUN_SHUFFLED_ROLES", on)
     build.build_graph()

@@ -94,7 +94,9 @@ def tool_precedent_chunks(query, query_ticker, query_situation_date, k_cases=Non
     """Plaintext arm: the SAME precedent cases delivered as source text, each tagged with its outcome."""
     k_cases = cfg.K_PRECEDENT_CASES if k_cases is None else k_cases
     per_case = cfg.CHUNKS_PER_PRECEDENT if per_case is None else per_case
-    hits = (state or {}).get("precedents") or retrieve_precedent_cases(query_ticker, query_situation_date, k=k_cases)
+    hits = (state or {}).get("precedents") or []
+    if len(hits) != k_cases:   # the text arm can ask for more cases, as the graph arms can
+        hits = retrieve_precedent_cases(query_ticker, query_situation_date, k=k_cases)
     if state is not None:
         state["precedents"] = hits
     if not hits:
