@@ -1,0 +1,186 @@
+"""SEC EDGAR filing selection with true fiscal-quarter labelling.
+
+Fiscal quarter/year come from ``period_of_report`` and (never ``filing_date``); filings are
+deduplicated to the latest filing per (fiscal_year, quarter); the target quarter is drawn at
+random among those whose result was filed after the model-cutoff margin.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+
+from .. import config as cfg
+from ..runtime import log_only
+from ..utils import as_date
+from ..utils import rng as _default_rng
+
+_IDENTITY_SET = False
+
+def _edgar():
+    """Import edgar tools lazily and set the SEC identity once."""
+    global _IDENTITY_SET
+    import edgar
+    if not _IDENTITY_SET:
+        if not cfg.EDGAR_IDENTITY:
+            raise RuntimeError("EDGAR_IDENTITY is not set. SEC requires 'Your Name your@email'"
+                                "as a contact identity (put it in .env).")
+        edgar.set_identity(cfg.EDGAR_IDENTITY)
+        _IDENTITY_SET = True
+    return edgar
+
+def company(ticker: str):
+    return _edgar().Company(ticker)
+
+def accession(f):
+    return getattr(f, "accession_no", None) or getattr(f, "accession_number", None)
+
+def get_company_metadata(ticker):
+    c = company(ticker)
+    md = {"ticker": ticker, "name": None, "industry": None, "fiscal_year_end": None}
+    try:
+        md["name"] = getattr(c, "name", None)
+    except Exception:
+        pass
+    for attr in ("industry", "sic_description"):
+        try:
+            v = getattr(c, attr, None)
+            if v:
+                md["industry"] = v
+                break
+        except Exception:
+            pass
+        try:
+            md["fiscal_year_end"] = getattr(c, "fiscal_year_end", None)
+        except Exception:
+            pass
+    return md
+
+
+def format_company_metdata(md):
+    lines = [f"Company: {md['name']} (ticker: {md['ticker']})" if md.get("name") else f"Company: (ticker: {md['ticker']})"]
+    if md.get("industry"):
+        lines.append(f"Industry: {md['industry']}")
+    if md.get("fiscal_year_end"):
+        fye = md["fiscal_year_end"]
+        lines.append(f"Fiscal year end: {fye[:2]}/{fye[2:]}" if isinstance(fye, str) and len(fye) == 4 and fye.isdigit() else f"Fiscal year end: {fye}")
+    return "\n".join(lines)
+
+def fiscal_quarter_of(period_of_report, fiscal_year_end):
+    m = period_of_report.month
+    fye_m = int(fiscal_year_end[:2])
+    return math.ceil(((m - fye_m -1 ) % 12 + 1) / 3)
+
+def fiscal_year_of(period_of_report, fiscal_year_end):
+    from datetime import date
+    fye_m, fye_d = int(fiscal_year_end[:2]), int(fiscal_year_end[2:])
+    cand = date(period_of_report.year, fye_m, fye_d)
+    if cand < period_of_report:
+        cand = date(period_of_report.year + 1, fye_m, fye_d)
+    return cand.year
+
+def label_and_dedup_filings(filings, fiscal_year_end):
+    groups = defaultdict(list)
+    skipped = 0
+    for f in filings:
+        try:
+            por = as_date(f.period_of_report)
+            groups[(fiscal_year_of(por, fiscal_year_end), fiscal_quarter_of(por, fiscal_year_end))].append(f)
+        except Exception as e:
+            skipped += 1
+            log_only(f" cound not label a filing ({accession(f)}): {e} -- skipping")
+    if skipped:
+        log_only(f"    {skipped} filing(s) skipped during labeling")
+    return {k: max(g, key=lambda f: as_date(f.filing_date)) for k, g in groups.items()}
+
+def quarter_minus(label, n):
+    """Walk back n QUARTERS from (fiscal_year, quarter): (2026, 1) -1 = (2025, 4)."""
+    fy, q = label
+    total = fy * 4 + (q - 1) - n
+    return (total // 4, total % 4 + 1)
+
+def derive_required_quarter(ty, tq):
+    """Quarters a target T needs, walking straight back by consecutive quarters:
+    context (Situation/Action) = T-1..T-4, S (YoY point) = T-4, N (naive point) = T-8.
+    S is exactly 4 quarters back, so it is always the same filing TYPE as T (10-Q vs 10-Q,
+    10-K vs 10-K) -- a quarter is never compared against a full-year 10-K."""
+    target = (ty, tq)
+    return {target} | {quarter_minus(target, n) for n in range(1, 5)} | {quarter_minus(target, 8)}
+
+def chain_for_taget(labeled, target):
+    """The filings one target needs: T-1..T-4 context, S = T-4, N = T-8 (raises if one is missing)."""
+    missing = [q for q in derive_required_quarter(*target) if q not in labeled]
+    if missing:
+        raise ValueError(f"target {target} missing required quarters: {sorted(missing)}")
+    context_labels = [quarter_minus(target, n) for n in range(1, 5)] # newest-first; [-1] is S
+    s_label = quarter_minus(target, 4)
+    n_label = quarter_minus(target, 8)
+    return {
+        "target": labeled[target], "target_label": target,
+        "context_labels": context_labels,
+        "context_filings": [labeled[c] for c in context_labels],
+        "s_label": s_label, "yoy_baseline": labeled[s_label],
+        "n_label": n_label, "naive_baseline": labeled[n_label],
+    }
+
+def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_result_filing_date=None,
+                    max_result_filing_date=None):
+    """Up to ``n_targets`` distinct target quarters, drawn at random among those whose result was
+    filed in [cutoff + margin, data freeze] and whose required quarters are all on file, so targets
+    land on different calendar quarters across firms. Oldest first. Raises if none qualifies."""
+    rng = rng or _default_rng()
+    lo = min_result_filing_date or cfg.min_result_filing_date()
+    hi = max_result_filing_date or cfg.max_result_filing_date()
+    fye = company_metadata.get("fiscal_year_end") or "1231"
+
+    log_only(f" {ticker}: fetching 10-Q + 10-K history...")
+    filings = company(ticker).get_filings(form=["10-Q", "10-K"]).latest(15 if n_targets <=1 else 12 + 4 * n_targets)
+    labeled = label_and_dedup_filings(filings, fye)
+    log_only(f"    {ticker}: labeled into {len(labeled)} fiscal (year, quarter) slot(s)")
+
+    in_window = sorted(k for k, f in labeled.items() if lo <= as_date(f.filing_date) <= hi)
+    if not in_window:
+        raise ValueError(f"{ticker}: no quarter with result filed between {lo} and {hi}")
+    complete, gaps = [], []
+    for t in in_window:
+        try:
+            complete.append(chain_for_taget(labeled, t))
+        except ValueError as e:
+            gaps.append(str(e))
+    if not complete:
+        raise ValueError(f"{ticker}: {gaps[0]}")
+    picked = complete if len(complete) <= n_targets else rng.sample(complete, n_targets)
+    picked.sort(key=lambda c: c["target_label"])
+    for c in picked:
+        log_only(f"    {ticker}: target={c['target_label']} (filed {as_date(c['target'].filing_date)}); "
+                 f"context={c['context_labels']} S={c['s_label']} N={c['n_label']}")
+    return picked
+
+def get_quarterly_filing_chain(ticker, company_metadata, rng=None, min_result_filing_date=None):
+    """One random target quarter (result filed on/after cutoff+margin) plus T-1..T-4 context,
+    S = T-4 and N = T-8. Raises if no target has all its required quarters."""
+    return get_target_chains(ticker, company_metadata, 1, rng=rng, min_result_filing_date=min_result_filing_date)[0]
+
+def get_historical_windows(ticker, boundary_date, n_windows, fye, with_labels=False):
+    """SAME-QUARTER windows strictly before boundary_date as (f_prev2, f_prev, f_res):
+    slots (y-2,q), (y-1,q), (y,q), all FILED before boundary_date. The precedent label is
+    drift_adjusted_sign(rev(prev2), rev(prev), rev(res)) -- the identical definition used for
+    the target -- and its situation text comes from f_prev. Oldest-first."""
+    filings = company(ticker).get_filings(form=["10-Q", "10-K"]).latest(40)
+    labeled = label_and_dedup_filings(filings, fye)
+    before = {k: f for k, f in labeled.items() if as_date(f.filing_date) < boundary_date}
+    windows = []
+    for (y, q) in sorted(before.keys(), reverse = True):
+        if len(windows) >= n_windows:
+            break
+        k1, k2 = (y-1, q), (y-2, q)
+        if k1 in before and k2 in before:
+            windows.append(((before[k2], before[k1], before[(y, q)]), (y, q)))
+    windows = list(reversed(windows))
+    return windows if with_labels else [w for w, _ in windows]
+
+def form_of(f):
+    try:
+        return str(getattr(f, "form", "") or "").upper()
+    except Exception:
+        return ""
