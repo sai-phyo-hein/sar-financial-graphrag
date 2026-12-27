@@ -286,6 +286,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Extraction check:* triples are judged against the filing text they came from, not against the case text, which is a
     list of the same triples. *Summary:* "supported" now requires McNemar p < 0.05.
   - *Cache:* entries are keyed by model and text version, so a pilot cache is not reused and extraction is paid again.
+- **After the first trial (December 2026).** The grounding check rejected any percentage a tool had not printed. The graph
+  and profile arms are shown year-over-year changes, the text arm only the two figures, so its correctly computed changes
+  were turned into abstentions. A percentage now counts, for every arm, if it is correct arithmetic on shown figures.
+  The evaluation also prints why an arm gave no answer.
 - **Third audit (December 2026): running the build.** Nothing here changes a label or fact, but two things change which
   cases are used:
   - *Targets* are now drawn with one random generator per firm, so a firm's targets are the same in a trial and in the study.

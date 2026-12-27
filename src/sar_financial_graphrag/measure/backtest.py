@@ -179,7 +179,7 @@ def feasibility_report():
     views = [r["n_edges_in_view"] for r in rows]
     rep = {
         "run_timestamp": dt.datetime.now().isoformat(timespec="seconds"),
-        "n_tickers_requested": len(cfg.PILOT_TICKERS), "n_tickers_scored": len(rows),
+        "n_tickers_requested": len(cfg.PILOT_TICKERS), "n_tickers_scored": len({r["ticker"] for r in rows}), "n_targets_scored": len(rows),
         "n_historical_windows": cfg.N_HISTORICAL_WINDOWS, "case_store_size": len(STATE.case_store),
         "unified_graph": {"nodes": conn["n_nodes"], "edges": len(ug["edges"]), "components": conn["n_components"],
                           "largest_component_fraction": conn["fraction"]},
@@ -199,9 +199,9 @@ def feasibility_report():
     say("\n" + "=" * 70)
     say("FEASIBILITY SUMMARY (viability, NOT a hypothesis result)")
     say("=" * 70)
-    say(f"  Pipeline executed end-to-end on {len(rows)}/{len(cfg.PILOT_TICKERS)} ticker(s).")
+    say(f"  Pipeline executed end-to-end on {len(rows)} target(s) from {rep['n_tickers_scored']}/{len(cfg.PILOT_TICKERS)} firm(s).")
     say(f"  Unified cross-ticker graph: {conn['n_nodes']} nodes, {len(ug['edges'])} edges, "
         f"largest-component fraction {frac} ({conn['n_components']} component(s)).")
-    say(f"  Point-in-time views non-empty for {sum(1 for v in views if v > 0)}/{len(views)} ticker(s).")
+    say(f"  Point-in-time views non-empty for {sum(1 for v in views if v > 0)}/{len(views)} target(s).")
     say(f"  Evidence saved to {path}")
     return rep

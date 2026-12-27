@@ -194,6 +194,7 @@ def evaluate(rows):
     cohorts = sorted({r["cohort"] for r in rows if r.get("cohort")})
     ev["sar_vs_untyped_by_cohort"] = {c: paired_delta_ci([r for r in rows if r.get("cohort") == c], "simple_graph", "sar_graph")
                                       for c in cohorts}
+    ev["no_answer_because"] = {lbl: abstention_reasons(rows, key) for lbl, key in ARMS + ([CONTROL] if has_control else []) if key != "naive"}
     ev["secondary_attempted_by_both"] = {
         "analogical_vs_plaintext": paired_delta_ci(rows, "plaintext", "analogical", abstain_policy="skip"),
         "untyped_vs_analogical": paired_delta_ci(rows, "analogical", "simple_graph", abstain_policy="skip"),
@@ -207,6 +208,17 @@ def _f(x, pct=False):
     if x is None:
         return "  n/a "
     return f"{x*100:5.1f}%" if pct else f"{x:6.3f}"
+
+
+def abstention_reasons(rows, arm):
+    """Why ``arm`` gave no answer: {"rejected by the grounding check" | "abstained itself" | "error": n}."""
+    out = Counter()
+    for r in rows:
+        if r.get("actual") is not None and arm in r and r[arm] is None:
+            key = ("error" if (r.get("errors") or {}).get(arm) else
+                   "rejected by the grounding check" if (r.get("grounded") or {}).get(arm) is False else "abstained itself")
+            out[key] += 1
+    return dict(out)
 
 
 def _firm_txt(d):
@@ -233,6 +245,9 @@ def print_evaluation(ev, majority_class):
     failed = {lbl: a["agent_errors"] for lbl, a in ev["arms"].items() if a["agent_errors"]}
     if failed:
         say(f"WARNING: agent runs that crashed (API or other error) are counted as wrong answers: {failed}. Rerun before reading results.")
+    why = {lbl: w for lbl, w in ev["no_answer_because"].items() if w}
+    if why:
+        say("no answer because: " + "; ".join(f"{lbl}: " + ", ".join(f"{k} {n}" for k, n in w.items()) for lbl, w in why.items()))
     say("-" * 92)
     for name, d in [*ev["ladder"].items(), *((f"[secondary control] {k}", v) for k, v in ev["control"].items())]:
         if d is None:

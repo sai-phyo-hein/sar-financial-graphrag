@@ -26,6 +26,7 @@ import json
 import re
 
 from .. import config as cfg
+from ..graph.quant import pair_yoy
 from ..llm import or_agent
 from ..runtime import warn
 from ..state import STATE
@@ -202,11 +203,50 @@ def figures(text):
     return out
 
 
+_PCT_RE = re.compile(r"(?<![\w.])-?(\d[\d,]*(?:\.\d+)?)\s?(?:%|percent\b)", re.I)
+_STMT_FACT = re.compile(r"([A-Za-z][\w-]*[_:]\w+) was (-?\d[\d,]*(?:\.\d+)?), as of (\d{4}-\d{2}-\d{2})(?: \((\w+)\))?")
+
+
+def _half_unit(s):
+    return 0.5 * 10 ** -len(s.partition(".")[2])
+
+
+def yoy_in_text(evidence):
+    """Year-over-year changes (absolute %) that the statement lines in ``evidence`` imply. The graph and profile
+    arms are shown these as ``YoY``; the text arm sees only the two figures. Each filing excerpt ("---") is
+    paired on its own, so two companies are never mixed."""
+    out = set()
+    for text in evidence:
+        for part in re.split(r"^---", text, flags=re.M):
+            facts = [(c, float(v.replace(",", "")), as_date(d), tag) for c, v, d, tag in _STMT_FACT.findall(part)
+                     if tag.upper() != "YTD"]
+            out |= {abs(yoy) * 100 for _v, _p, yoy in pair_yoy(facts).values() if yoy is not None}
+    return out
+
+
+def _computed_percentages(reason, pool, evidence):
+    """The percentages in ``reason`` that are arithmetic on shown figures: a year-over-year change of a
+    statement line, or the change between two amounts the reason itself cites and the evidence contains."""
+    amounts = []
+    for num, unit in _FIG_RE.findall(_PCT_RE.sub(" ", reason)):
+        s = num.replace(",", "")
+        if YEAR_RE.fullmatch(s) and not unit:
+            continue
+        v, half, scale = float(s), _half_unit(s), _SCALE.get(unit.lower(), 1.0)
+        if v and any(abs(e / scale - v) <= half + 1e-9 if unit else e == v for e in pool):
+            amounts.append((v * scale, half / v if unit else 0.0))
+    changes = [(abs(a / b - 1) * 100, 100 * a / b * (ra + rb)) for a, ra in amounts for b, rb in amounts if a != b]
+    changes += [(y, 0.0) for y in yoy_in_text(evidence)]
+    return {s for s in (p.replace(",", "") for p in _PCT_RE.findall(reason))
+            if any(abs(c - float(s)) <= _half_unit(s) + slack + 1e-9 for c, slack in changes)}
+
+
 def unsupported_figures(reason, evidence):
     """Figures cited in a decision that occur nowhere in ``evidence`` (fabrication guard). Whole
     numbers are compared, so a cited 5 is not found inside 1500. An amount cited with a unit also
     matches the full figure it rounds (110M for 110,234,000), because the text arms are shown raw
-    statement values and the graph arms formatted ones."""
+    statement values and the graph arms formatted ones. A percentage also counts if it is correct arithmetic on
+    shown figures (``_computed_percentages``); a wrong one is still a fabrication."""
     pool = {float(s) * k for text in evidence for s, k in figures(text)}
     pool |= {float(s) for text in evidence for s, _ in figures(text)}
 
@@ -217,7 +257,8 @@ def unsupported_figures(reason, evidence):
         tol = 0.5 * 10 ** -len(s.partition(".")[2]) + 1e-9
         return any(abs(e / scale - v) <= tol for e in pool)
 
-    return sorted(s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _found(s, k))
+    missing = {s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _found(s, k)}
+    return sorted(missing - _computed_percentages(reason, pool, evidence)) if missing else []
 
 
 _OUTCOME_LINE = re.compile(r"\boutcome ?= ?(?:yes|no)\b", re.I)
@@ -387,7 +428,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 # note, and echoing them would launder a fabricated number into the notes.
                 bad = unsupported_figures(reason, evidence)
                 pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
-                                   "exactly as the tools showed them. ") if bad else "DECIDE rejected: ") + \
+                                   "exactly as the tools showed them, or a percentage together with the two figures it comes from. ") if bad else "DECIDE rejected: ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
                                   "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL compare first.")
                 continue
