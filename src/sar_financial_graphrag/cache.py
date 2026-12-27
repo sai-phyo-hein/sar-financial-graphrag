@@ -42,7 +42,7 @@ def cache_set(key: str, value) -> str:
 
 
 # Bump when the text of a case, or how it is chunked or extracted, changes: older entries are then ignored.
-CASE_TEXT_VERSION = 5
+CASE_TEXT_VERSION = 6
 
 def case_key(ticker, situation_date, part: str) -> str:
     """Key for one case's cached work. It names the model, so switching CHAT_MODEL never silently

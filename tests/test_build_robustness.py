@@ -124,7 +124,7 @@ def test_an_outage_does_not_cache_a_degraded_chunking(tmp_path, monkeypatch):
     monkeypatch.setattr("sar_financial_graphrag.extraction.pronouns.or_chat", down)
     monkeypatch.setattr(triples, "chunk_document_two_stage", lambda text, **k: [{"chunk_id": 1, "content": text}])
     with pytest.raises(llm.OpenRouterUnavailable):
-        triples.extract_triples([("f", "we grew")], "action", {"ticker": "A"}, "2025-01-01", cache_key="k")
+        triples.extract_triples([("f", "we grew")], {"ticker": "A"}, "2025-01-01", cache_key="k")
     assert os.listdir(tmp_path) == []
 
 

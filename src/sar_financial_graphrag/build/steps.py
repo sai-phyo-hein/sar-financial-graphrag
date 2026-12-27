@@ -178,7 +178,7 @@ def _extract_case(ticker, cmeta, chain, require_label=False):
     sit_tr = statement_triples(ticker, pair_yoy(facts), situation_date, form=form_of(chain["context_filings"][0]), spans=_spans(facts))
     statements, mdna = ([(case_key(ticker, fid, part), text) for fid, text in zip(sar["filing_ids"], sar[parts])]
                         for part, parts in (("statements", "situation_parts"), ("mdna", "action_parts")))
-    act_tr = extract_triples(mdna, "action", cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
+    act_tr = extract_triples(mdna, cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
     add_chunks_for_case(ticker, situation_date, result_known, statements + mdna)
     newest_first = sorted(sit_tr, key=lambda t: t["properties"]["period_end"], reverse=True)
     return {"ticker": ticker, "case_text": build_case_text(newest_first, act_tr), "sit_tr": sit_tr, "act_tr": act_tr,

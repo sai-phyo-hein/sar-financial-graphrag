@@ -3,23 +3,9 @@ import pandas as pd
 from sar_financial_graphrag.agents.loop import decision_is_grounded, parse_decision, parse_kv, unsupported_figures
 from sar_financial_graphrag.extraction.chunking import chunk_into_large_sections, parse_chunk_ranges
 from sar_financial_graphrag.extraction.pronouns import apply_replacements, parse_replacement_instructions
-from sar_financial_graphrag.extraction.triples import deduplicate_triples, parse_compact_triples
 from sar_financial_graphrag.graph.quant import pair_yoy, parse_statement_facts
 from sar_financial_graphrag.graph.registry import parse_pair_decisions
 from sar_financial_graphrag.sec.statements import clean_statement_text
-
-
-def test_parse_compact_triples_stamps_system_fields_and_rejects_numbers():
-    resp = ("T|REACHED|us-gaap_Revenues|Metric|value=10.5;reference_year=2024\n"
-            "T|GREW|12.5|Metric|value=1\n"            # bare number object -> rejected
-            "T|EXPANDED_INTO|new region Value|Market|role=bogus\n"
-            "<END>")
-    tr = parse_compact_triples(resp, "ACME", "situation", "2024-05-01", 3)
-    assert [t["object"]["name"] for t in tr] == ["us-gaap_Revenues", "new region"]
-    assert tr[1]["properties"]["role"] == "situation"           # model value overridden
-    assert tr[0]["properties"] == {"value": "10.5", "reference_year": "2024", "role": "situation",
-                                   "file_date": "2024-05-01", "chunk_id": 3}
-    assert len(deduplicate_triples(tr + [dict(tr[0], properties={**tr[0]["properties"], "chunk_id": 9})])) == 2
 
 
 def test_parse_chunk_ranges_gap_fills_and_never_drops():

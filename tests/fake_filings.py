@@ -43,7 +43,7 @@ def _company(ticker):
 
 def _chat(system, user, category, max_tokens=0, **_):
     if category == "extract":
-        return "T|OPENED|new plant|Facility|label=ACTION;action_type=CAPACITY_EXPANSION\n<END>", "stop"
+        return "A|CAPACITY_EXPANSION|OPENED|new plant|Facility|We opened a new plant\n<END>", "stop"
     if "Tool result:" in user:
         return "NOTE|" + " ".join(user.split("Tool result:", 1)[1].split())[:300], "stop"
     if category.startswith("agent_"):

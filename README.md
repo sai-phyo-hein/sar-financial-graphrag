@@ -286,6 +286,14 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Extraction check:* triples are judged against the filing text they came from, not against the case text, which is a
     list of the same triples. *Summary:* "supported" now requires McNemar p < 0.05.
   - *Cache:* entries are keyed by model and text version, so a pilot cache is not reused and extraction is paid again.
+- **Actions (December 2026, second trial).** Half of the extracted "actions" were `EXPANDED_INTO`, on things like
+  "forward-looking statements" and dates, because the prompt's only example was a metric. Fixed before any confirmatory run:
+  - *Disclaimers* (forward-looking statements and their list of risks, page numbers, ruled lines) are dropped before the
+    8,000-character cut. They filled the whole budget of some filings.
+  - *Two kinds of record:* what the company did (action), and drivers, segments, markets and products (situation, `CITES`).
+  - *Every record quotes the filing* and code checks the quote, the verb, the object and the action type. What may happen is no
+    action; a change in sales is no action.
+  - `build_quality.json` lists the action types and 20 sample actions with their quotes. The build warns if one type dominates.
 - **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
   - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only
     duplicated them. The numeric silver standard therefore has nothing left to compare and reads n/a.

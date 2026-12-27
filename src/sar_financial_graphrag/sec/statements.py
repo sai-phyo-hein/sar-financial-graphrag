@@ -112,11 +112,36 @@ _MDA_END = {"7": rf"item\s*7a{_SEP}quantitative|item\s*8{_SEP}(?:consolidated\s+
 MIN_MDA_CHARS = 1500                     # a table-of-contents row is a line or two; no real section is this short
 
 
+_RULE_OR_PAGE = re.compile(r"[\s\u2500-\u257f_=*\u2022-]*\d{0,3}[\s\u2500-\u257f_=-]*")
+_DISCLAIMER = re.compile(r"forward-looking statement|(?:should be|should) read (?:in conjunction|the following discussion)|not necessarily indicative of"
+                         r"|supplement to gaap|private securities litigation reform act", re.I)
+
+
+def drop_disclaimers(text):
+    """MD&A without ruled lines, page numbers, table padding and the standard disclaimers (forward-looking
+    statements with their list of risk factors, "read in conjunction with", non-GAAP notices). They come first in
+    many filings and filled the whole text budget of some: the first trials saw nothing else of one bank."""
+    out, in_list = [], False
+    for para in re.split(r"\n\s*\n", re.sub(r"[ \t\u00a0]{3,}", "  ", text)):
+        lines = [ln for ln in para.split("\n") if not _RULE_OR_PAGE.fullmatch(ln)]
+        body = "\n".join(lines).strip()
+        if not body:
+            continue
+        if _DISCLAIMER.search(body):
+            in_list = body.endswith((":", ";"))        # a list of risk factors follows
+            continue
+        if in_list:
+            in_list = re.search(r";(?:\s*(?:and|or))?$", body) is not None
+            continue
+        out.append(body)
+    return "\n\n".join(out)
+
+
 def extract_mda_text(filing_obj, max_chars=8000):
     """The MD&A section. The title also appears in the table of contents and in cross-references (a 10-Q
     often points to "Item 7. Management's Discussion" of the last 10-K), so among the places where it
     starts a line the one followed by the longest section wins. A contents row never beats a real section,
-    even one whose end is not recognised."""
+    even one whose end is not recognised. Disclaimers are dropped before the cut to ``max_chars``."""
     full = filing_obj.doc.text()
     found = []
     for m in _MDA_START.finditer(full):
@@ -132,7 +157,7 @@ def extract_mda_text(filing_obj, max_chars=8000):
     if not found:
         return full[8000:8000 + max_chars]
     *_, start, stop = max(found)
-    return full[start:stop][:max_chars]
+    return drop_disclaimers(full[start:stop])[:max_chars]
 
 _PERIOD_COLUMN = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\s*\((\w+)\))?$")
 

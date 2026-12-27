@@ -4,10 +4,10 @@ from __future__ import annotations
 import re
 
 ACTION_TAXONOMY = {
-    "PRICE_INCREASE":      r"price (increase|rise|hike)|raised prices|pricing action|higher (selling )?prices",
+    "PRICE_INCREASE":      r"price (increase|rise|hike)|raised prices|(increas|rais)(ed|ing) (our |its |selling )*prices|pricing action|higher (selling )?prices",
     "PRICE_DECREASE":      r"price (decrease|cut|reduction)|lower(ed)? prices|discount",
     "CAPACITY_EXPANSION":  r"capacity|new (plant|facility|line|store|branch)|expan(d|sion) (of )?(production|capacity|facilit)|opened",
-    "CAPACITY_REDUCTION":  r"clos(ed|ure|ing)|shut ?down|idled?|consolidat(e|ed|ing|ion of) (?:\w+ ){0,2}(facilit|plant|operation|site|branch|store|warehouse)",
+    "CAPACITY_REDUCTION":  r"clos(ed|ure|ing)|close (?:\w+ ){0,3}(stores?|plants?|facilit|branch|sites?|locations?)|shut ?down|idled?|consolidat(e|ed|ing|ion of) (?:\w+ ){0,2}(facilit|plant|operation|site|branch|store|warehouse)",
     "ACQUISITION":         r"acqui(re|red|sition)|purchase of|bought",
     "DIVESTITURE":         r"divest|sold (the|its)|disposal|sale of (the )?(business|segment|unit)|exit(ed)? (the )?(business|segment)",
     "MARKET_ENTRY":        r"enter(ed|ing)? (the |a )?(new )?market|expanded into|launched in|new (geograph|region|countr)",
@@ -20,7 +20,7 @@ ACTION_TAXONOMY = {
     "MARKETING_PUSH":      r"marketing|advertis|promotion|brand campaign",
     "FINANCING":           r"debt (issuance|offering)|credit facility|notes? offering|refinanc|term loan|borrow",
     "BUYBACK":             r"repurchase|buyback",
-    "DIVIDEND_CHANGE":     r"dividend (increase|raise|cut|suspen)|declared (a |an )?(increased |special )?dividend",
+    "DIVIDEND_CHANGE":     r"dividend (increase|raise|cut|suspen)|(increas|rais|cut|reduc|suspend)(e|ed|ing)? (our |its |the |quarterly |cash )*dividend|declared (a |an )?(increased |special )?dividend",
     "GUIDANCE_RAISE":      r"raised (its )?guidance|increased (its )?(full[- ]year )?(guidance|outlook)",
     "GUIDANCE_CUT":        r"lowered (its )?guidance|reduced (its )?(full[- ]year )?(guidance|outlook)|withdrew guidance",
     "LEADERSHIP_CHANGE":   r"appoint(ed|ment)|named (a )?new (ceo|cfo|chief)|resign|succession",
@@ -45,6 +45,7 @@ def classify_action(predicate, obj_name, extra_text=""):
 
 def action_type(raw, predicate, obj_name):
     """The taxonomy type of an action. The extractor's own ``action_type`` counts only if it is a type of the
-    closed taxonomy; anything else is classified from the text, so no invented type becomes a node."""
+    closed taxonomy (or OTHER_ACTION: the quote was read and matched none); anything else is classified from
+    the text, so no invented type becomes a node."""
     k = re.sub(r"[^A-Z]+", "_", str(raw or "").upper()).strip("_")
-    return k if k in ACTION_TAXONOMY else classify_action(predicate, obj_name)
+    return k if k in ACTION_TAXONOMY or k == "OTHER_ACTION" else classify_action(predicate, obj_name)

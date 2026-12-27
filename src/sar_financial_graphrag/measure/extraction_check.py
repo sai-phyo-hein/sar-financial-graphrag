@@ -37,9 +37,9 @@ JUDGE_MAX_TOKENS = 2048       # a reasoning judge spends tokens before its one-w
 JUDGE_SOURCE_CHARS = 16000
 
 
-def source_chunks(case, role):
-    """{chunk_id: text} the extractor was shown for this case and role (from the extraction cache)."""
-    key = case_key(case["ticker"], as_date(case["situation_date"]).isoformat(), f"{role}_triples")
+def source_chunks(case):
+    """{chunk_id: text} the extractor was shown for this case (from the extraction cache)."""
+    key = case_key(case["ticker"], as_date(case["situation_date"]).isoformat(), "action_triples")
     return {c["chunk_id"]: c["content"] for c in cache_get(f"{key}_chunks") or []}
 
 
@@ -73,8 +73,7 @@ def sample_for_verification(cases, ticker_frac=0.10, ticker_floor=3, triple_targ
                     break
     sampled_chunks = []
     for tk in sampled_tickers:
-        pool = [(tk, c, role, text) for c in by_ticker[tk] for role in ("situation", "action")
-                for text in source_chunks(c, role).values()]
+        pool = [(tk, c, i, text) for c in by_ticker[tk] for i, text in source_chunks(c).items()]
         sampled_chunks.extend(rng.sample(pool, min(chunks_per_ticker, len(pool))))
     return sampled_triples, sampled_chunks, sampled_tickers
 
@@ -109,7 +108,7 @@ def verify_graph(cases, rng=None):
         for tk, case, tr in sampled_triples:
             # the chunk this triple came from; case_text would be circular, it is the triples themselves
             p = tr.get("properties", {})
-            source = source_chunks(case, p.get("role") or "situation").get(p.get("chunk_id"))
+            source = source_chunks(case).get(p.get("chunk_id"))
             if not source:
                 n_no_source += 1
                 st.step(f"{tk} (source text not in cache)")
@@ -132,10 +131,10 @@ def verify_graph(cases, rng=None):
     corr = wilson(n_ok, n_corr)
     cov_captured = cov_total = 0
     with Stage("Judging chunk coverage", total=len(sampled_chunks), every=5) as st:
-        for tk, case, role, text in sampled_chunks:
-            rel = [tr for tr in case["triples"] if is_extracted(tr) and tr["properties"].get("role") == role]
+        for tk, case, chunk_id, text in sampled_chunks:
+            rel = [tr for tr in case["triples"] if is_extracted(tr) and tr["properties"].get("chunk_id") == chunk_id]
             try:
-                res = judge_coverage(rel, text) if rel else None
+                res = judge_coverage(rel, text)       # nothing extracted from a chunk counts as nothing covered
             except Exception as e:
                 log_only(f"[verify] coverage judge failed on one chunk ({e}) -- skipping it")
                 res = None

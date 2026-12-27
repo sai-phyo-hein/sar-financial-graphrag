@@ -1,7 +1,7 @@
-"""Triple extraction in the compact ``T|PREDICATE|object|label|k=v;...`` format.
+"""Extraction of qualitative facts from MD&A: ``A|`` actions and ``F|`` other facts, each with a quote.
 
-The subject is always the company ticker; role, file_date and chunk_id are stamped from known
-values, never taken from the model. Truncated chunks are split in half and re-extracted at the
+The subject is always the company ticker; file_date and chunk_id are stamped from known values, and
+every record is checked against its quote (``checked``). Truncated chunks are split in half and re-extracted at the
 same budget (split-and-retry) so tail triples are never silently dropped.
 """
 from __future__ import annotations
@@ -10,87 +10,135 @@ import re
 
 from .. import config as cfg
 from ..cache import cache_get, cache_set
-from ..graph.taxonomy import ACTION_TAXONOMY
+from ..graph.taxonomy import _ACTION_RX, ACTION_TAXONOMY, classify_action
 from ..llm import or_chat
 from ..runtime import log_only
 from ..sec.filings import format_company_metadata
 from .chunking import chunk_document_two_stage, number_lines
 from .pronouns import resolve_pronouns
 
-TRIPLE_RECORD_PREFIX = "T|"
 TRIPLE_END_MARKER = "<END>"
 
-# Final prompt as used by the notebook after its 6e (period_end / change_pct / vs) and 6f
-# (action_type) amendments. Cached extractions made with the earlier prompt are reused as-is.
-TRIPLE_EXTRACTION_SYSTEM_PROMPT = f'''You are a knowledge graph extraction engine. The graph connects COMPANIES to the METRICS and things they report. The subject of every triple is ALWAYS the company (its ticker, given in the company context); you extract the metric/thing it relates to and the details.
+# The extractor reads MD&A only (the statements are parsed exactly). It separates what the company DID from what it
+# describes, and must quote the words that say so: a small model copies the prompt's examples onto everything unless
+# each record can be checked. The first trials' prompt had one example, a metric; 52% of the "actions" were
+# EXPANDED_INTO, on things like "forward-looking statements" and dates.
+MDA_EXTRACTION_SYSTEM_PROMPT = f"""You read one passage of a company's MD&A (its report to investors) and list what it says, one record per line.
 
-Emit ONE triple per line, pipe-delimited, exactly 4 fields plus an attributes field:
-{TRIPLE_RECORD_PREFIX}PREDICATE|object_name|object_label|key=value;key=value
-After the last triple, output a line containing only: {TRIPLE_END_MARKER}
-No prose, no JSON, no markdown -- only {TRIPLE_RECORD_PREFIX} lines then {TRIPLE_END_MARKER}.
+Two kinds of record:
+A|TYPE|VERB|OBJECT|LABEL|QUOTE    something the company DID or DECIDED to do
+F|KIND|VERB|OBJECT|LABEL|QUOTE    any other business fact: what drove a result, a segment, a market, a product
 
-- PREDICATE: ALL_CAPS verb phrase from the text (REACHED, GREW_AT, EXPANDED_INTO).
-- object_name: the metric or thing (e.g. us-gaap_NetInterestIncome, "new branch network").
-  NEVER put a numeric value as the object -- the value goes in the attributes field.
-  A metric's reporting period is NEVER part of its name -- it goes in attributes
-  (reference_year=2024), never appended to object_name.
-- object_label: a specific PascalCase noun (Metric, Segment, Market), never generic.
-- attributes: semicolon-separated key=value pairs. Use: label=<REL_CATEGORY> (e.g.
-  FINANCIAL_METRIC), value=<number if the fact is a reported figure>,
-  reference_year=<year the figure is for>, period_end=<YYYY-MM-DD when the text says 'as of DATE' or 'ended DATE'>, change_pct=<signed percent when the text states a change, e.g. -3.5>, vs=<what it is compared with, e.g. 'prior-year quarter'>. Omit value/reference_year for non-numeric facts.
-  (The company ticker, the situation/action role, and the source file date + chunk id are
-  added automatically -- do NOT emit them.)
+- TYPE is one of: {", ".join(ACTION_TAXONOMY)}, OTHER_ACTION.
+- KIND is one of: DRIVER, SEGMENT, MARKET, PRODUCT.
+- VERB is the verb the passage itself uses, in capitals.
+- OBJECT is a short name for what was acted on or described. Never a number, a date or a whole sentence.
+- LABEL is one PascalCase noun for the object, such as Company, Facility, Product, Market, Segment, Driver.
+- QUOTE is the 5 to 25 consecutive words of the passage that state it, copied exactly.
 
-EXAMPLE (company context says ticker: ACA)
-[0001] Net Interest Income was 653615000.0, as of 2024-12-31 (FY).
-{TRIPLE_RECORD_PREFIX}REACHED|us-gaap_NetInterestIncome|Metric|label=FINANCIAL_METRIC;value=653615000.0;reference_year=2024
-{TRIPLE_END_MARKER}
-- For ACTION facts (decisions or moves the company made) also emit action_type=<one of: {", ".join(ACTION_TAXONOMY)}, OTHER_ACTION>.'''
+A rise or fall in sales, costs or profit is NOT an action: its cause is an F record. What may, could or might happen is
+neither. Disclaimers, accounting policies, definitions, tables and headings give no records. Many passages give none:
+then output only {TRIPLE_END_MARKER}.
+After the last record output a line with only {TRIPLE_END_MARKER}. No other text.
+
+EXAMPLE PASSAGE
+[0001] In March we completed the purchase of Orbit Labs and closed two warehouses in Ohio.
+[0002] Segment sales fell 4% because of lower demand from hospitals. Weather could reduce sales further.
+EXAMPLE OUTPUT
+A|ACQUISITION|COMPLETED|Orbit Labs|Company|we completed the purchase of Orbit Labs
+A|CAPACITY_REDUCTION|CLOSED|Ohio warehouses|Facility|closed two warehouses in Ohio
+F|DRIVER|FELL|lower hospital demand|Driver|Segment sales fell 4% because of lower demand from hospitals
+{TRIPLE_END_MARKER}"""
+
+FACT_KINDS = ("DRIVER", "SEGMENT", "MARKET", "PRODUCT")
+_NOT_AN_OBJECT = re.compile(
+    r"[-+$(]*[\d,.]+(e[-+]?\d+)?[%)]*"
+    r"|(the |our |its )?(company|business(es)?|operations?|results?( of operations)?|statements?|filing|report)"
+    r"|((january|february|march|april|may|june|july|august|september|october|november|december)\b[\s\d,]*)"
+    r"|(fiscal )?(year|quarter)?\s*(19|20)\d\d([-/]\d+)*", re.I)
+_BOILERPLATE = re.compile(r"forward-looking|no assurance|differ materially|risk factors?\b"
+                          r"|fair value|\bestimat(?:e|es|ing|ion)\b|accounting (?:for|polic|standard|and)|(?:assets|liabilities) (?:acquired|assumed)"
+                          r"|(?:acquired|assumed) (?:net |intangible )*(?:assets|liabilities)", re.I)
+_HYPOTHETICAL = re.compile(r"\b(?:may|might|could|would|if (?:we|the)|(?:in)?ability to|failure to|risks? (?:of|that|related|associated))\b", re.I)
+# verbs that report a result or a state, not a decision
+_OUTCOME_VERB = re.compile(r"(?:increas|decreas|declin|grew|grow|rose|ris(?:e|ing)|fell|fall|improv|total|compar|driv|attribut|result|reflect|impact|"
+                           r"affect|report|includ|compris|consist|operat|provid|offer|serv|contain|expect|believ|remain|represent)|"
+                           r"(?:is|are|was|were|has|have|had|be|been|due|use[sd]?|monitors?|recogni[sz]ed?|generated?)\b", re.I)
 
 
-def parse_compact_triples(response, ticker, role, file_date, chunk_id):
-    """Parse ``T|PREDICATE|object_name|object_label|k=v;...`` into ticker-subject triples:
-    {subject:{name:ticker,label:"Ticker"}, predicate, object:{name,label}, properties:{...}}.
-    Numeric values live in properties["value"]; a bare-number object is rejected."""
+def _tokens(text):
+    return re.findall(r"[a-z0-9]+", str(text).lower())
+
+
+def quote_is_in(quote, chunk_text, share=0.8):
+    """True if ``quote`` is a passage of the chunk: at least four words, and ``share`` of its three-word
+    sequences occur there (a small model drops or changes a word now and then)."""
+    q, src = _tokens(quote), _tokens(chunk_text)
+    if len(q) < 4:
+        return False
+    have = set(zip(src, src[1:], src[2:]))
+    grams = list(zip(q, q[1:], q[2:]))
+    return sum(g in have for g in grams) >= share * len(grams)
+
+
+def parse_records(response, ticker, chunk_id):
+    """``A|TYPE|VERB|object|label|quote`` and ``F|KIND|...`` lines -> unchecked ticker-subject triples."""
     triples, skipped = [], 0
-    for raw in response.splitlines():
-        line = raw.strip()
-        if not line.startswith(TRIPLE_RECORD_PREFIX):
+    for line in map(str.strip, response.splitlines()):
+        if not line.startswith(("A|", "F|")):
             continue
-        fields = [f.strip() for f in line[len(TRIPLE_RECORD_PREFIX):].split("|")]
-        if len(fields) < 3:
+        kind, category, verb, name, label, quote = ([f.strip() for f in line.split("|", 5)] + [""] * 6)[:6]
+        verb = re.sub(r"[^A-Z]+", "_", verb.upper()).strip("_")
+        if not verb or not name or not quote:
             skipped += 1
             continue
-        pred, o_name, o_label = fields[0], fields[1], fields[2]
-        attrs_field = fields[3] if len(fields) > 3 else ""
-        if ";" in o_label:   # small models often write "Metric;label=...;value=..." in one field
-            o_label, merged = (x.strip() for x in o_label.split(";", 1))
-            attrs_field = f"{merged};{attrs_field}"
-        if not pred or not o_name:
-            skipped += 1
-            continue
-        o_name = re.sub(r"\s+Value$", "", o_name)
-        if re.fullmatch(r"[-+]?[\d,.]+(e[-+]?\d+)?", o_name, re.I):
-            skipped += 1
-            continue
-        props = {}
-        for pair in attrs_field.split(";"):
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                if k.strip():
-                    props[k.strip()] = v.strip()
-        props["role"] = role
-        props["file_date"] = str(file_date)
-        props["chunk_id"] = chunk_id
+        category = re.sub(r"[^A-Z]+", "_", category.upper()).strip("_")
         triples.append({
-            "subject": {"name": ticker, "label": "Ticker"},
-            "predicate": pred,
-            "object": {"name": o_name, "label": o_label or "Entity"},
-            "properties": props,
+            "subject": {"name": ticker, "label": "Ticker"}, "predicate": verb,
+            "object": {"name": name, "label": label or "Entity"},
+            "properties": {"role": "action" if kind == "A" else "situation", "category": category,
+                           "quote": quote.strip("\"'\u201c\u201d ")[:300], "chunk_id": chunk_id},
         })
     if skipped:
         log_only(f"      ({skipped} malformed record line(s) skipped)")
     return triples
+
+
+def checked(triple, chunk_text):
+    """The support test for one record (proposal, "Hallucination Control"): the triple as the text supports it,
+    or None. No model is asked. The quote must be in the chunk and must name the object; what may happen is not a
+    fact; the verb must be the quote's; an action's type must be recognisable in the quote, else it is
+    OTHER_ACTION; and a record that only reports a result or a state is a situation fact, not an action."""
+    p, name = triple["properties"], triple["object"]["name"]
+    quote = p["quote"]
+    if (_NOT_AN_OBJECT.fullmatch(name) or not quote_is_in(quote, chunk_text) or _BOILERPLATE.search(f"{name} {quote}")
+            or _HYPOTHETICAL.search(quote)):
+        return None
+    said = {w[:4] for w in _words(quote)}
+    if not any(w[:4] in said for w in _words(name)):
+        return None
+    verb, atype = triple["predicate"], None
+    verb_said = _tokens(verb.replace("_", " "))[0] in _tokens(quote)      # as written: "expand our presence" is not EXPANDED
+    if p["role"] == "action":
+        claimed = p["category"]
+        atype = claimed if claimed in ACTION_TAXONOMY and _ACTION_RX[claimed].search(quote) else classify_action("", quote)
+        if not verb_said:                       # e.g. a verb copied from the prompt: take the quote's own words
+            m = None if atype == "OTHER_ACTION" else _ACTION_RX[atype].search(quote)
+            words = _tokens(m.group(0) + re.match(r"\w*", quote[m.end():]).group(0)) if m else []
+            if not any(w.endswith("ed") or w in ("sold", "bought", "withdrew") for w in words):
+                return None                     # "trade tariffs" or "our acquisition of X" says nothing was done now
+            verb = "_".join(words[:3]).upper()
+        elif _OUTCOME_VERB.match(verb.replace("_", " ")):
+            atype = classify_action(verb, name)   # "INCREASED | prices" is a decision, "INCREASED | net sales" is not
+            atype = None if atype == "OTHER_ACTION" else atype
+    elif not verb_said:
+        verb = "CITES"
+    props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
+    if atype:
+        props["action_type"] = atype
+    else:
+        props["category"] = p["category"] if p["category"] in FACT_KINDS else "DRIVER"
+    return {**triple, "predicate": verb, "properties": props}
 
 
 def deduplicate_triples(triples):
@@ -108,37 +156,11 @@ def deduplicate_triples(triples):
     return out
 
 
-_TAG_NAME = re.compile(r"[a-z][\w-]*[_:][A-Z]\w+$")
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-
-
 def _words(text):
     return re.findall(r"[a-z]{3,}", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(text)).lower())
 
 
-def _significant(num):
-    """'653,615,000.0', '653.615' -> '653615': the same figure in any unit."""
-    s = num.replace(",", "")
-    return (s.rstrip("0").replace(".", "") if "." in s else s).strip("0")
-
-
-def is_supported(triple, chunk_text):
-    """The string-level support test (proposal, "Hallucination Control"): False if the entity has no lexical
-    support in the chunk it was extracted from, or its value's digits don't occur there. An XBRL tag must
-    occur as written; other names need one of their words, because the extractor may paraphrase."""
-    name = triple["object"]["name"]
-    if _TAG_NAME.match(name):
-        if name.lower() not in chunk_text.lower():
-            return False
-    elif words := _words(name):
-        have = {w[:4] for w in _words(chunk_text)}
-        if not any(w[:4] in have for w in words):
-            return False
-    value = _NUMBER.search(str(triple["properties"].get("value") or ""))
-    return value is None or _significant(value.group()) in {_significant(n) for n in _NUMBER.findall(chunk_text)}
-
-
-def _extract_chunk_content(content, ctx, ticker, role, file_date, chunk_id, budget=None, depth=0, max_depth=6):
+def _extract_chunk_content(content, ctx, ticker, chunk_id, budget=None, depth=0, max_depth=6):
     """Extract one piece of text; on truncation split it in half by lines and recurse at the
     same budget. If it can't split further, accept the partial result and log it loudly."""
     if budget is None:
@@ -147,26 +169,26 @@ def _extract_chunk_content(content, ctx, ticker, role, file_date, chunk_id, budg
         return []
     numbered, _ = number_lines(content)
     user = f"COMPANY CONTEXT:\n{ctx}\n\nNUMBERED SOURCE (chunk {chunk_id}):\n{numbered}"
-    resp, finish = or_chat(TRIPLE_EXTRACTION_SYSTEM_PROMPT, user, category="extract", max_tokens=budget)
+    resp, finish = or_chat(MDA_EXTRACTION_SYSTEM_PROMPT, user, category="extract", max_tokens=budget)
     if finish != "length":
-        return parse_compact_triples(resp, ticker, role, file_date, chunk_id)
+        return parse_records(resp, ticker, chunk_id)
     lines = content.split("\n")
     if len(lines) <= 1 or depth >= max_depth:
         log_only(f"      chunk {chunk_id} truncated and cannot split further (lines={len(lines)}, depth={depth}) "
                  "-- accepting PARTIAL (some triples lost)")
-        return parse_compact_triples(resp, ticker, role, file_date, chunk_id)
+        return parse_records(resp, ticker, chunk_id)
     mid = len(lines) // 2
     log_only(f"      chunk {chunk_id} truncated at budget={budget} -- splitting {len(lines)} lines into "
              f"{mid}+{len(lines)-mid} and recursing (depth {depth+1})")
     out = []
     for part in ("\n".join(lines[:mid]), "\n".join(lines[mid:])):
-        out += _extract_chunk_content(part, ctx, ticker, role, file_date, chunk_id,
+        out += _extract_chunk_content(part, ctx, ticker, chunk_id,
                                       budget=budget, depth=depth + 1, max_depth=max_depth)
     return out
 
 
-def extract_filing(text, role, company_metadata, cache_key=None):
-    """Triples of ONE filing's text, cached per filing: (triples, chunks as the extractor saw them, n_extracted).
+def extract_filing(text, company_metadata, cache_key=None):
+    """Checked triples of ONE filing's MD&A, cached per filing: (triples, chunks as the extractor saw them, n_extracted).
     The text is split once; the text arm stores the same chunks unresolved. Coreference is resolved over the
     whole text, because an antecedent can sit in a different chunk than its pronoun."""
     if not text or not text.strip():
@@ -186,21 +208,21 @@ def extract_filing(text, role, company_metadata, cache_key=None):
     ctx, ticker = format_company_metadata(company_metadata), company_metadata.get("ticker", "UNKNOWN")
     kept, n_extracted = [], 0
     for ch in chunks:
-        got = _extract_chunk_content(ch["content"], ctx, ticker, role, None, ch["chunk_id"])
+        got = _extract_chunk_content(ch["content"], ctx, ticker, ch["chunk_id"])
         n_extracted += len(got)
-        kept.extend(tr for tr in got if is_supported(tr, ch["content"]))
-    log_only(f"    {role}: {len(kept)} triple(s) from {len(chunks)} chunk(s); {n_extracted - len(kept)} rejected by the support test")
+        kept.extend(tr for tr in (checked(g, ch["content"]) for g in got) if tr)
+    log_only(f"    MD&A: {len(kept)} triple(s) from {len(chunks)} chunk(s); {n_extracted - len(kept)} rejected by the support test")
     if cache_key is not None:
         cache_set(cache_key, {"triples": kept, "chunks": chunks, "extracted": n_extracted})
     return kept, chunks, n_extracted
 
 
-def extract_triples(filings, role, company_metadata, file_date, cache_key=None):
+def extract_triples(filings, company_metadata, file_date, cache_key=None):
     """One case's triples from its filings, [(cache key or None, text)]. ``file_date`` is the case's T-1 and
     chunk ids run through the case. With ``cache_key``, what the extractor read and rejected is kept for the checks."""
     triples, chunks, n_extracted, n_kept = [], [], 0, 0
     for key, text in filings:
-        got, chs, n = extract_filing(text, role, company_metadata, cache_key=key)
+        got, chs, n = extract_filing(text, company_metadata, cache_key=key)
         base = len(chunks)
         ids = {c["chunk_id"]: base + i for i, c in enumerate(chs, 1)}
         chunks += [{**c, "chunk_id": ids[c["chunk_id"]]} for c in chs]

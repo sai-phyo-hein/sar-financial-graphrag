@@ -8,7 +8,7 @@ from .. import config as cfg
 from ..cache import cache_get, case_key
 from ..checkpoint import write_json
 from ..graph.quant import _STMT_LINE, _case_chunk_text
-from ..runtime import say
+from ..runtime import say, warn
 from ..sec.statements import _local_name, _revenue_rank
 from ..state import STATE
 from ..store import target_key
@@ -40,6 +40,19 @@ def numeric_silver_standard(case, tol=0.005):
     return right, compared
 
 
+def action_samples(cases, n=20):
+    """``n`` different actions spread over the cases, each with the words it was read from, to check by eye."""
+    seen = {}
+    for c in cases:
+        for t in c["triples"]:
+            p = t["properties"]
+            if p.get("role") == "action":
+                seen.setdefault((c["ticker"], t["object"]["name"], p.get("quote")),
+                                f"{c['ticker']} | {p.get('action_type')} | {t['predicate']} {t['object']['name']} | \"{p.get('quote')}\"")
+    lines = list(seen.values())
+    return lines[::max(1, -(-len(lines) // n))]
+
+
 def build_quality_report():
     cases = STATE.case_store
     targets = set(STATE.current_cases)
@@ -58,6 +71,8 @@ def build_quality_report():
         support.update(cache_get(f"{ck}_support") or {})
         r, n = numeric_silver_standard(c)
         right, compared = right + r, compared + n
+    no_action = [target_key(c["ticker"], c["situation_date"]) for c in cases
+                 if not any(t["properties"].get("role") == "action" for t in c["triples"])]
     actions = Counter(STATE.case_graph["nodes"][e["v"]]["name"] for e in STATE.case_graph["edges"] if e["predicate"] == "TOOK")
     n_act = sum(actions.values())
     tickers = {cc["ticker"] for cc in STATE.current_cases.values()}
@@ -70,8 +85,14 @@ def build_quality_report():
         "support_test": {**support, "rejection_rate": support["rejected"] / support["extracted"] if support["extracted"] else None},
         "numeric_silver_standard": {"right": right, "compared": compared, "precision": right / compared if compared else None},
         "actions": n_act, "other_action_share": actions["OTHER_ACTION"] / n_act if n_act else None,
+        "action_types": dict(actions.most_common()), "cases_without_actions": no_action, "action_samples": action_samples(cases),
     }
     path = write_json("build_quality.json", rep)
+    typed = [(k, n) for k, n in actions.most_common(1) if k != "OTHER_ACTION" and n > 0.4 * n_act]
+    if typed:
+        warn(f"{typed[0][0]} is {typed[0][1] / n_act:.0%} of all actions: read action_samples in {path} before trusting them")
+    if no_action:
+        warn(f"{len(no_action)} of {len(cases)} case(s) have no action: {no_action[:8]}")
 
     def pct(x):
         return "n/a" if x is None else f"{x:.0%}"

@@ -6,7 +6,6 @@ import pandas as pd
 import pytest
 
 from sar_financial_graphrag import config as cfg
-from sar_financial_graphrag.extraction.triples import parse_compact_triples
 from sar_financial_graphrag.graph.quant import pair_yoy, parse_statement_facts, parse_statement_spans, statement_triples
 from sar_financial_graphrag.sec.filings import fiscal_quarter_of, fiscal_year_of
 from sar_financial_graphrag.sec.statements import build_sar_texts, clean_statement_text, comparable_revenues, revenue_value
@@ -75,11 +74,6 @@ def test_every_context_quarter_reaches_the_case_text():
     ("1231", date(2026, 1, 3), (2025, 4)), ("1231", date(2025, 3, 31), (2025, 1)), ("0630", date(2025, 9, 27), (2026, 1))])
 def test_fiscal_labels_for_leap_days_and_52_53_week_years(fye, period, expected):
     assert (fiscal_year_of(period, fye), fiscal_quarter_of(period, fye)) == expected
-
-
-def test_label_and_attributes_run_together_are_split():
-    t, = parse_compact_triples("T|REACHED|Revenue|Metric;label=FINANCIAL_METRIC;value=5", "X", "situation", "2025-01-01", 1)
-    assert t["object"]["label"] == "Metric" and t["properties"]["value"] == "5"
 
 
 def test_a_case_without_text_leaves_the_pool(world):

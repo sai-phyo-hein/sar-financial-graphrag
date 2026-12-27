@@ -96,23 +96,12 @@ def test_only_taxonomy_types_become_action_nodes():
     assert action_type("OTHER_ACTION", "DID", "something") == "OTHER_ACTION"
 
 
-def tr(name, value=None):
-    return {"object": {"name": name}, "properties": {} if value is None else {"value": value}}
-
-
-def test_support_test_rejects_what_the_chunk_never_says():
-    chunk = "us-gaap_Revenues was 653615000.0, as of 2024-12-31 (FY).\nWe opened new branches and earned $1.2 billion."
-    good = [tr("us-gaap_Revenues", "653615000.0"), tr("us-gaap_Revenues", "653.615 million"), tr("branch network"), tr("earnings", "1200000000")]
-    bad = [tr("us-gaap_QuarterlyRevenue", "653615000.0"), tr("us-gaap_Revenues", "653"), tr("litigation"), tr("branch network", "12.5")]
-    assert [tx.is_supported(t, chunk) for t in good + bad] == [True] * 4 + [False] * 4
-
-
 def test_extraction_applies_and_counts_the_support_test(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "CACHE_DIR", str(tmp_path))
     monkeypatch.setattr(tx, "resolve_pronouns", lambda text, *a, **k: text)
     monkeypatch.setattr(tx, "chunk_document_two_stage", lambda text, **k: [{"chunk_id": 1, "content": text}])
-    monkeypatch.setattr(tx, "or_chat", lambda *a, **k: ("T|OPENED|new plant|Facility|x=1\nT|SETTLED|lawsuit|Case|x=1\n<END>", "stop"))
-    got = tx.extract_triples([("f", "We opened a plant.")], "action", {"ticker": "AAA"}, "2025-01-01", cache_key="k")
+    monkeypatch.setattr(tx, "or_chat", lambda *a, **k: ("A|CAPACITY_EXPANSION|OPENED|new plant|Facility|We opened a new plant\nA|LITIGATION|SETTLED|lawsuit|Case|we settled the lawsuit\n<END>", "stop"))
+    got = tx.extract_triples([("f", "We opened a new plant.")], {"ticker": "AAA"}, "2025-01-01", cache_key="k")
     assert [t["object"]["name"] for t in got] == ["new plant"]
     assert tx.cache_get("k_support") == {"extracted": 2, "rejected": 1}
 
