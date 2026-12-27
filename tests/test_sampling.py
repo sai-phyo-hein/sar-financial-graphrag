@@ -80,7 +80,7 @@ def _fake_company(n_quarters=24, start=date(2021, 3, 31)):
         fs.append(_Filing(por, por + timedelta(days=40), "10-K" if q == 4 else "10-Q"))
 
     class C:
-        def get_filings(self, form=None):
+        def get_filings(self, form=None, amendments=True):
             class L:
                 def latest(self, n):
                     return fs[-n:]

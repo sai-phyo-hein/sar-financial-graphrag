@@ -63,6 +63,9 @@ def parse_compact_triples(response, ticker, role, file_date, chunk_id):
             continue
         pred, o_name, o_label = fields[0], fields[1], fields[2]
         attrs_field = fields[3] if len(fields) > 3 else ""
+        if ";" in o_label:   # small models often write "Metric;label=...;value=..." in one field
+            o_label, merged = (x.strip() for x in o_label.split(";", 1))
+            attrs_field = f"{merged};{attrs_field}"
         if not pred or not o_name:
             skipped += 1
             continue

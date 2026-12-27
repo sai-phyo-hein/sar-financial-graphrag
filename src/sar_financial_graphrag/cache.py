@@ -38,3 +38,12 @@ def cache_set(key: str, value) -> str:
         json.dump(value, f)
     os.replace(tmp_p, p)
     return p
+
+
+# Bump when the text of a case, or how it is chunked or extracted, changes: older entries are then ignored.
+CASE_TEXT_VERSION = 2
+
+def case_key(ticker, situation_date, part: str) -> str:
+    """Key for one case's cached work. It names the model, so switching CHAT_MODEL never silently
+    reuses another model's extraction."""
+    return f"{ticker}_{situation_date}_{part}_{cfg.CHAT_MODEL}_v{CASE_TEXT_VERSION}"

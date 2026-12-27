@@ -33,6 +33,7 @@ from __future__ import annotations
 import math
 import re
 
+from .. import config as cfg
 from ..cache import cache_get, cache_set
 from ..llm import or_chat
 from ..runtime import log_only
@@ -53,7 +54,7 @@ FACTOR_SPEC = {
 }
 FACTORS = tuple(FACTOR_SPEC)
 LIKELIHOOD = {"very unlikely": 1, "unlikely": 2, "somewhat unlikely": 3, "somewhat likely": 4, "likely": 5, "very likely": 6}
-PROFILE_VERSION = 2
+PROFILE_VERSION = 3
 
 PROFILE_SYSTEM_PROMPT = (
     "You are a financial analyst. You read the disclosed facts of one company for one filing window and "
@@ -122,7 +123,7 @@ def parse_profile(text):
 
 def build_profile(ticker, situation_date, triples, chat=None):
     """Factor profile of one case (cached per ticker + situation date)."""
-    key = f"profile_v{PROFILE_VERSION}_{ticker}_{as_date(situation_date)}"
+    key = f"profile_v{PROFILE_VERSION}_{ticker}_{as_date(situation_date)}_{cfg.CHAT_MODEL}"
     hit = cache_get(key)
     if hit is not None:
         return hit

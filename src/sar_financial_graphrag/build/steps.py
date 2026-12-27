@@ -15,6 +15,7 @@ import re
 from collections import Counter
 
 from .. import config as cfg
+from ..cache import case_key
 from ..checkpoint import checkpoint, write_json
 from ..extraction.triples import build_case_text, extract_triples
 from ..graph.case_graph import build_case_graph, project_flat
@@ -24,13 +25,13 @@ from ..sec.filings import form_of, get_company_metadata, get_historical_windows,
 from ..sec.statements import (
     build_sar_texts,
     clean_statement_text,
+    comparable_revenues,
     drift_adjusted_sign,
     extract_mda_text,
     income_statement_df,
-    revenue_value,
 )
 from ..state import STATE
-from ..store import add_case, add_chunks_for_case, load_case_store, save_case_store, target_key
+from ..store import add_case, add_chunks_for_case, drop_cases_from_other_runs, load_case_store, save_case_store, target_key
 from ..utils import as_date
 from .bundle import save_build
 
@@ -138,11 +139,11 @@ def _populate_target(ticker, cmeta, tg, log):
     situation_date = as_date(chain["context_filings"][0].filing_date)   # T-1
     result_known = as_date(chain["target"].filing_date)
     sd = situation_date.isoformat()
-    sit_tr = extract_triples(sar["situation_text"], "situation", cmeta, situation_date, cache_key=f"{ticker}_{sd}_situation_triples")
-    act_tr = extract_triples(sar["action_text"], "action", cmeta, situation_date, cache_key=f"{ticker}_{sd}_action_triples")
+    sit_tr = extract_triples(sar["situation_text"], "situation", cmeta, situation_date, cache_key=case_key(ticker, sd, "situation_triples"))
+    act_tr = extract_triples(sar["action_text"], "action", cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
     case_text = build_case_text(sit_tr, act_tr)
-    add_chunks_for_case(ticker, situation_date, result_known, sar["situation_text"], cache_key=f"{ticker}_{sd}_sit")
-    add_chunks_for_case(ticker, situation_date, result_known, sar["action_text"], cache_key=f"{ticker}_{sd}_act")
+    add_chunks_for_case(ticker, situation_date, result_known, sar["situation_text"], cache_key=case_key(ticker, sd, "sit"))
+    add_chunks_for_case(ticker, situation_date, result_known, sar["action_text"], cache_key=case_key(ticker, sd, "act"))
     actual = drift_adjusted_sign(sar["revenue_prev"], sar["revenue_n"], sar["revenue_next"])
     with STATE.current_cases_lock:
         STATE.current_cases[target_key(ticker, situation_date)] = {
@@ -178,17 +179,17 @@ def populate_one_ticker(p):
         for (f_prev2, f_n, f_next), h_label in get_historical_windows(ticker, boundary, cfg.N_HISTORICAL_WINDOWS, fye,
                                                                       with_labels=True):
             try:
-                h_actual = drift_adjusted_sign(revenue_value(f_prev2.obj()), revenue_value(f_n.obj()), revenue_value(f_next.obj()))
+                h_actual = drift_adjusted_sign(*comparable_revenues(f_prev2.obj(), f_n.obj(), f_next.obj()))
                 if h_actual is None:
                     continue
                 h_sit = clean_statement_text(income_statement_df(f_n.obj()))
                 h_act = extract_mda_text(f_n.obj())
                 h_fd, h_known = as_date(f_n.filing_date), as_date(f_next.filing_date)
                 hsd = h_fd.isoformat()
-                h_sit_tr = extract_triples(h_sit[:cfg.MAX_CONTEXT_CHARS], "situation", cmeta, h_fd, cache_key=f"{ticker}_{hsd}_situation_triples")
-                h_act_tr = extract_triples(h_act[:cfg.MAX_CONTEXT_CHARS], "action", cmeta, h_fd, cache_key=f"{ticker}_{hsd}_action_triples")
-                add_chunks_for_case(ticker, h_fd, h_known, h_sit, cache_key=f"{ticker}_{hsd}_sit")
-                add_chunks_for_case(ticker, h_fd, h_known, h_act, cache_key=f"{ticker}_{hsd}_act")
+                h_sit_tr = extract_triples(h_sit[:cfg.MAX_CONTEXT_CHARS], "situation", cmeta, h_fd, cache_key=case_key(ticker, hsd, "situation_triples"))
+                h_act_tr = extract_triples(h_act[:cfg.MAX_CONTEXT_CHARS], "action", cmeta, h_fd, cache_key=case_key(ticker, hsd, "action_triples"))
+                add_chunks_for_case(ticker, h_fd, h_known, h_sit, cache_key=case_key(ticker, hsd, "sit"))
+                add_chunks_for_case(ticker, h_fd, h_known, h_act, cache_key=case_key(ticker, hsd, "act"))
                 add_case(ticker, build_case_text(h_sit_tr, h_act_tr), h_sit_tr + h_act_tr, h_actual, h_fd, h_known)
                 _attach_result_statements(ticker, h_fd, f_next.obj(), result_form=form_of(f_next),
                                           situation_form=form_of(f_n), target_label=h_label)
@@ -226,6 +227,7 @@ def populate(plans=None):
             for f in futures.as_completed(futs):
                 msg = f.result()
                 st.step(_populate_summary(msg), detail=msg)
+    drop_cases_from_other_runs()
     say(f"Case store now holds {len(STATE.case_store)} precedent case(s).")
     checkpoint("populate")
 

@@ -1,14 +1,15 @@
 """SEC EDGAR filing selection with true fiscal-quarter labelling.
 
 Fiscal quarter/year come from ``period_of_report`` (never ``filing_date``); filings are
-deduplicated to the latest filing per (fiscal_year, quarter); the target quarter is drawn at
+deduplicated to one per (fiscal_year, quarter), originals only (a 10-K/A often has no statements); the target quarter is drawn at
 random among those whose result was filed after the model-cutoff margin.
 """
 
 from __future__ import annotations
 
-import math
+import calendar
 from collections import defaultdict
+from datetime import date, timedelta
 
 from .. import config as cfg
 from ..runtime import log_only
@@ -66,18 +67,26 @@ def format_company_metadata(md):
         lines.append(f"Fiscal year end: {fye[:2]}/{fye[2:]}" if isinstance(fye, str) and len(fye) == 4 and fye.isdigit() else f"Fiscal year end: {fye}")
     return "\n".join(lines)
 
+# 52/53-week filers end a period on a weekday near the month end, so it can fall some days past the
+# nominal fiscal year end (and 29 February falls past "0228").
+_FYE_SLACK_DAYS = 14
+
+
+def _fiscal_year_end_for(period_of_report, fiscal_year_end):
+    """The nominal fiscal-year-end date of the fiscal year this period belongs to."""
+    month, day = int(fiscal_year_end[:2]), int(fiscal_year_end[2:])
+    for year in range(period_of_report.year - 1, period_of_report.year + 2):
+        end = date(year, month, min(day, calendar.monthrange(year, month)[1]))
+        if end + timedelta(days=_FYE_SLACK_DAYS) >= period_of_report:
+            return end
+    raise ValueError(f"no fiscal year for {period_of_report} with year end {fiscal_year_end}")
+
 def fiscal_quarter_of(period_of_report, fiscal_year_end):
-    m = period_of_report.month
-    fye_m = int(fiscal_year_end[:2])
-    return math.ceil(((m - fye_m -1 ) % 12 + 1) / 3)
+    days_left = (_fiscal_year_end_for(period_of_report, fiscal_year_end) - period_of_report).days
+    return min(4, max(1, 4 - round(days_left / 91.31)))
 
 def fiscal_year_of(period_of_report, fiscal_year_end):
-    from datetime import date
-    fye_m, fye_d = int(fiscal_year_end[:2]), int(fiscal_year_end[2:])
-    cand = date(period_of_report.year, fye_m, fye_d)
-    if cand < period_of_report:
-        cand = date(period_of_report.year + 1, fye_m, fye_d)
-    return cand.year
+    return _fiscal_year_end_for(period_of_report, fiscal_year_end).year
 
 def label_and_dedup_filings(filings, fiscal_year_end):
     groups = defaultdict(list)
@@ -134,7 +143,7 @@ def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_resul
     fye = company_metadata.get("fiscal_year_end") or "1231"
 
     log_only(f" {ticker}: fetching 10-Q + 10-K history...")
-    filings = company(ticker).get_filings(form=["10-Q", "10-K"]).latest(15 if n_targets <=1 else 12 + 4 * n_targets)
+    filings = company(ticker).get_filings(form=["10-Q", "10-K"], amendments=False).latest(15 if n_targets <=1 else 12 + 4 * n_targets)
     labeled = label_and_dedup_filings(filings, fye)
     log_only(f"    {ticker}: labeled into {len(labeled)} fiscal (year, quarter) slot(s)")
 
@@ -166,7 +175,7 @@ def get_historical_windows(ticker, boundary_date, n_windows, fye, with_labels=Fa
     slots (y-2,q), (y-1,q), (y,q), all FILED before boundary_date. The precedent label is
     drift_adjusted_sign(rev(prev2), rev(prev), rev(res)) -- the identical definition used for
     the target -- and its situation text comes from f_prev. Oldest-first."""
-    filings = company(ticker).get_filings(form=["10-Q", "10-K"]).latest(40)
+    filings = company(ticker).get_filings(form=["10-Q", "10-K"], amendments=False).latest(40)
     labeled = label_and_dedup_filings(filings, fye)
     before = {k: f for k, f in labeled.items() if as_date(f.filing_date) < boundary_date}
     windows = []
