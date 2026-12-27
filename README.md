@@ -240,6 +240,21 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
 - **Bug fix, decision grounding:** when a decision cited figures that weren't in the notes, the rejection message
   listed those figures, and the agent then summarised that message into a note, which made the made-up figure look
   grounded on the next try. The message no longer repeats them.
+- **Bug fixes from the December 2026 audit.** Results from the pilot notebook are not comparable with runs after these:
+  - *Statement layer:* edgartools names duration columns `2025-06-30 (Q2)`; the parser only accepted a bare date, so
+    income-statement facts, their YoY and every result fact were missing from the graph (the pilot log shows
+    `result facts added: 0; 0 with YoY`).
+  - *Case window:* the 12,000-character cap applied to T-4..T-1 joined oldest first, so T-1 was cut. It is now per filing.
+  - *Label:* revenue is the filing's own period, never cost of revenue or a segment, and the same concept and period
+    length across N, S and T. Fiscal quarters are right for 52/53-week filers and leap-day year ends; amendments are ignored.
+  - *Grounding:* figures and precedents are checked against tool output instead of the agent's notes, and a decision that
+    fails becomes an abstention. A rationale citing a precedent that "resolved no" is no longer read as "no data".
+  - *Graph arms:* they now get the same facts in the same order and the same instructions; only the role tags, edge labels
+    and node types differ. Before, the SAR prompt also told the agent how to match precedents, the untyped card was sorted
+    differently, untyped headers mentioned actions and a role column, and SAR `neighbors` omitted result facts.
+  - *Extraction check:* triples are judged against the filing text they came from, not against the case text, which is a
+    list of the same triples. *Summary:* "supported" now requires McNemar p < 0.05.
+  - *Cache:* entries are keyed by model and text version, so a pilot cache is not reused and extraction is paid again.
 - **Dead code removed:** the superseded definitions from §6a/6b/7a/7b that the later patch cells overrode
   (the single-registry `EntityResolver`, the first `build_unified_graph`s, the original tools and agent loop,
   `retrieve_precedents`, the legacy 3-way `direction()`).

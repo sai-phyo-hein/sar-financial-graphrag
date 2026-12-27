@@ -183,7 +183,7 @@ def render_neighbors(view, nid, edges, strip_roles, limit=30, offset=0):
         items = sorted(per_metric.items(), key=lambda kv: -kv[1]["latest"])
         window = items[offset:offset + limit]
         lines = [head + f", {len(items)} distinct metrics; showing {offset+1}-{offset+len(window)}"
-                 " (newest first). Format: entity [type] | PREDICATE | year:value ... | role | outcome"]
+                 " (newest first). Format: entity [type] | PREDICATE | year:value ... |" + ("" if strip_roles else " role |") + " outcome"]
         for name, m in window:
             ys = " ".join(f"{y}:{v}" for y, v in sorted(m["years"].items(), reverse=True))
             parts = [f"{name} [{m.get('kind') or '-'}]", m["pred"], ys or "-"]
@@ -201,17 +201,17 @@ def render_neighbors(view, nid, edges, strip_roles, limit=30, offset=0):
         return "\n".join(lines)
     window = edges[offset:offset + limit]
     lines = [head + f"; showing {offset+1}-{offset+len(window)} (newest first)."]
-    if strip_roles:
-        for e in window:
-            lines.append(edge_line(view, e, True, e["v"] if e["u"] == nid else e["u"]))
-    else:
-        groups = defaultdict(list)
-        for e in window:
-            groups[e["properties"].get("role") or "other"].append(edge_line(view, e, False, e["v"] if e["u"] == nid else e["u"]))
-        for role in ("situation", "action", "result", "other"):
-            if groups.get(role):
+    # same edges in the same order for both graph arms; only the SAR arm gets the headings and role=
+    groups = defaultdict(list)
+    for e in window:
+        role = e["properties"].get("role")
+        groups[role if role in ("situation", "action", "result") else "other"].append(
+            edge_line(view, e, strip_roles, e["v"] if e["u"] == nid else e["u"]))
+    for role in ("situation", "action", "result", "other"):
+        if groups.get(role):
+            if not strip_roles:
                 lines.append(f"[{role.upper()}]")
-                lines.extend(groups[role])
+            lines.extend(groups[role])
     if total > offset + limit:
         lines.append(f"(more: offset={offset+limit}; or filter with ticker=/year=)")
     return "\n".join(lines)
@@ -258,7 +258,7 @@ def render_precedents(view, nid, edges, strip_roles, year=None, sector=None, lim
         lines.append("No resolved case touches this metric. Call precedent_metrics|contains=<substr> to see "
                      "which metrics DO have precedents, then use one of those names exactly.")
         return "\n".join(lines)
-    lines.append("Format: ticker | sector | year:value ... | role | outcome")
+    lines.append("Format: ticker | sector | year:value ... |" + ("" if strip_roles else " role |") + " outcome")
     for r in rows[:limit]:
         ys = " ".join(f"{y}:{v}" for y, v in sorted(r["vals"].items(), reverse=True))
         parts = [r["ticker"], r["sector"] or "-", ys or "-"]

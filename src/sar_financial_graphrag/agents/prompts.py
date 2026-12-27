@@ -53,10 +53,11 @@ PROTOCOL_COMMON = (
     "same-quarter change (drift-adjusted positive); no = it will not. DECIDE|abstain|<reason> only if\n"
     "the precedents genuinely conflict or none exist. Emit exactly ONE line per turn."
 )
+# Defines the tags and nothing else: advice on HOW to use them would be a second difference between the
+# graph arms, and H could no longer be attributed to the typing.
 SAR_ROLE_GUIDANCE = (
-    "\nFacts are typed by ROLE: [SITUATION] = a company's state and metrics; [ACTION] = decisions it\n"
-    "made. Match precedents on SITUATION first, then check whether their ACTIONS resemble\n"
-    "{TICKER}'s -- a similar situation with a different action may resolve differently."
+    "\nFacts are tagged by ROLE: [SITUATION] = a company's state and metrics; [ACTION] = decisions it\n"
+    "made; [RESULT] = what a precedent reported in the following period."
 )
 
 

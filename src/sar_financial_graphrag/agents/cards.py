@@ -147,8 +147,8 @@ def fmt_metric_line(name, r, strip_roles):
 
 
 def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_actions=None):
-    """Revenue-like metrics first, newest first, with YoY deltas. Actions are a separate
-    [ACTION] block in the SAR arm and mixed in (role-blind) in the untyped arm."""
+    """Revenue-like metrics first, newest first, with YoY deltas. Both graph arms
+    get the same facts in the same order; only the SAR arm gets the role headings and tags."""
     max_metrics = cfg.CARD_MAX_METRICS if max_metrics is None else max_metrics
     max_actions = cfg.CARD_MAX_ACTIONS if max_actions is None else max_actions
     rows = metric_rows(triples)
@@ -163,10 +163,10 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
     res = sorted([kv for kv in rows.items() if kv[1]["role"] == "result"], key=_score) if outcome is not None else []
     lines = [header + (f"  ->  OUTCOME = {outcome}" if outcome is not None else "")]
     if strip_roles:
-        # exactly the facts the SAR card shows (same per-role caps), but one ungrouped list in one
-        # order, so the two graph arms differ only in the typing, not in which facts they see
-        for name, r in sorted(sit[:max_metrics] + act[:max_actions], key=_score):
-            lines.append("  " + fmt_metric_line(name, r, True))
+        # exactly the facts the SAR card shows, in the same order, without the tags: the two graph
+        # arms differ only in the typing, not in which facts they see or where they see them
+        for name, r in sit[:max_metrics] + act[:max_actions]:
+            lines.append("    " + fmt_metric_line(name, r, True))
         if res:
             lines.append("  what followed (the following period, known only after it was filed; FY = annual 10-K figures, "
                          "Q = quarterly 10-Q)")
