@@ -17,3 +17,5 @@ runs/
 *.lbdb.wal
 .pytest_cache/
 .ruff_cache/
+extraction_view*.html
+!src/**/extraction_view.html

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What was extracted from the filings</title>
+<style>
+:root { color-scheme: light; --page:#f9f9f9; --card:#fff; --ink:#191919; --ink2:#666; --line:#e7e7e7; --axis:#c2c2c2;
+  --sit:#257de0; --act:#f47230; --res:#00b894; --rej:#8a8a8a; --sit-bg:#dcebfc; --act-bg:#fde0d0; --rej-bg:#e9e9e9; --hover:#f1f1f1; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --card:#191919; --ink:#efefef; --ink2:#9c9c9c; --line:#303030; --axis:#474747;
+  --sit:#338ced; --act:#e76624; --res:#00a888; --rej:#7d7d7d; --sit-bg:#16365a; --act-bg:#5a2c13; --rej-bg:#383838; --hover:#242424; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--page); color:var(--ink); font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line); padding:10px 20px; display:flex; gap:10px 16px; align-items:center; flex-wrap:wrap; }
+h1 { font-size:16px; margin:0; } h2 { font-size:15px; margin:0 0 2px; } h3 { font-size:13px; margin:14px 0 6px; }
+main { max-width:1500px; margin:0 auto; padding:16px 20px 60px; }
+select,input,button { font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--axis); border-radius:6px; padding:5px 9px; max-width:100%; }
+button { cursor:pointer; } button:hover { background:var(--hover); }
+:focus-visible { outline:2px solid var(--sit); outline-offset:1px; }
+.tabs button { border-radius:0; margin-left:-1px; } .tabs button:first-child { border-radius:6px 0 0 6px; } .tabs button:last-child { border-radius:0 6px 6px 0; }
+.tabs button[aria-pressed=true] { background:var(--ink); color:var(--card); border-color:var(--ink); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; min-width:0; }
+.sub { color:var(--ink2); font-size:13px; } .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+.three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; align-items:start; }
+.bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+.key { display:inline-flex; align-items:center; gap:6px; } .dot { width:10px; height:10px; border-radius:3px; flex:none; display:inline-block; }
+.sit { background:var(--sit); } .act { background:var(--act); } .res { background:var(--res); } .rej { background:var(--rej); }
+.top-sit { border-top:4px solid var(--sit); } .top-act { border-top:4px solid var(--act); } .top-res { border-top:4px solid var(--res); }
+.rowbar { display:grid; grid-template-columns:var(--lab,210px) minmax(60px,1fr) 60px; gap:10px; align-items:center; padding:3px 4px; border-radius:4px; width:100%; border:0; background:none; text-align:left; }
+.rowbar .n { text-align:right; font-variant-numeric:tabular-nums; } .rowbar .l { overflow-wrap:anywhere; }
+.track { display:flex; gap:2px; height:14px; } .track i { height:100%; border-radius:0 4px 4px 0; min-width:1px; } .track i:not(:last-child) { border-radius:0; }
+button.rowbar:hover { background:var(--hover); }
+.fact { border-top:1px solid var(--line); padding:8px 0; overflow-wrap:anywhere; } .fact b { font-weight:600; }
+.fact q { display:block; color:var(--ink2); font-size:13px; margin:2px 0; } .fact .src { font-size:12px; color:var(--ink2); }
+.link { border:0; background:none; padding:0; color:var(--sit); text-decoration:underline; font-size:12px; } .link:hover { background:none; }
+.tag { display:inline-block; font-size:11px; border:1px solid var(--axis); border-radius:4px; padding:0 5px; color:var(--ink2); }
+table { border-collapse:collapse; width:100%; font-size:13px; } td,th { text-align:left; padding:3px 6px; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+th { color:var(--ink2); font-weight:500; border-top:0; } .day { white-space:nowrap; } .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.passage { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:20px; border-top:1px solid var(--line); padding:12px 0; }
+.passage .txt { white-space:pre-wrap; overflow-wrap:anywhere; } .passage.none .txt { color:var(--ink2); }
+.passage .fact:first-child { border-top:0; padding-top:0; } .flash { background:var(--hover); outline:2px solid var(--sit); outline-offset:4px; }
+mark { color:inherit; border-radius:2px; padding:1px 0; } mark.m0 { background:var(--sit-bg); border-bottom:2px solid var(--sit); }
+mark.m1 { background:var(--act-bg); border-bottom:2px solid var(--act); } mark.m2 { background:var(--rej-bg); border-bottom:2px dashed var(--rej); }
+.tablewrap { max-height:430px; overflow:auto; } details summary { cursor:pointer; margin:8px 0; }
+.note { border-left:4px solid var(--act); }
+@media (max-width:900px) { .two,.three,.passage { grid-template-columns:1fr; } .rowbar { --lab:130px; } main { padding:12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>What was extracted</h1>
+  <label>Firm <select id="firm"></select></label>
+  <span class="tabs" id="tabs" role="group" aria-label="View"></span>
+</header>
+<main id="main">Loading…</main>
+<script type="application/octet-stream" id="meta">__META__</script>
+__FIRMS__
+<script>
+"use strict";
+const $ = id => document.getElementById(id), main = $("main");
+const ROLE = ["Situation", "Action", "Rejected"], CLS = ["sit", "act", "rej"];
+const TABS = [["cases", "By case"], ["text", "In the filing text"], ["rejected", "Rejected"]];
+let meta, firm = null, data = null, tab = "cases", caseNo = 0, filingNo = 0, show = [true, true, true], reason = "", query = "", goTo = null;
+const loaded = {};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const n = x => Number(x).toLocaleString("en-US");
+const words = s => { s = String(s || "").replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+const dot = c => `<i class="dot ${c}"></i>`;
+const concept = s => String(s).replace(/^[a-z-]+[_:](?=[A-Z])/, "").replace(/([a-z])(?=[A-Z])/g, "$1 ");
+const money = v => v == null ? "" : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + " bn" : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + " m" : Number(v).toLocaleString("en-US", {maximumFractionDigits: 2});
+async function unpack(id) {
+  const bytes = Uint8Array.from(atob($(id).textContent.trim()), c => c.charCodeAt(0));
+  return JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+}
+const sum = (rows, f) => rows.reduce((t, r) => t + f(r), 0);
+function tally(rows, key) { const t = {}; for (const r of rows) for (const [k, v] of Object.entries(r[key])) t[k] = (t[k] || 0) + v; return Object.entries(t).sort((a, b) => b[1] - a[1]); }
+function bars(entries, cls, name = x => x, attr = null) {
+  const most = Math.max(1, ...entries.map(e => e[1])), all = entries.reduce((t, e) => t + e[1], 0);
+  return entries.map(([k, v]) => { const el = attr ? "button" : "div";
+    return `<${el} class="rowbar" ${attr ? `${attr}="${esc(k)}"` : ""} title="${esc(name(k))}: ${n(v)} (${(100 * v / all).toFixed(1)}%)"><span class="l">${esc(name(k))}</span><span class="track"><i class="${cls}" style="width:${100 * v / most}%"></i></span><span class="n">${n(v)}</span></${el}>`; }).join("") || '<p class="sub">None.</p>';
+}
+const legend = ids => ids.map(i => `<span class="key">${dot(CLS[i])}${ROLE[i]}</span>`).join(" ");
+
+function overview() {
+  const R = meta.firms, [s, a, r] = [0, 1, 2].map(i => sum(R, x => x.counts[i])), all = s + a + r, most = Math.max(...R.map(x => sum(x.counts, v => v)));
+  const differ = sum(R, x => x.differ);
+  main.innerHTML = (meta.note ? `<div class="card note">${esc(meta.note)}</div>` : "") +
+  `<div class="card"><h2>${n(all)} records read from ${n(sum(R, x => x.filings))} filings of ${n(R.length)} firm${R.length > 1 ? "s" : ""}</h2>
+    <p class="sub">The model (${esc(meta.model)}) read each filing's MD&amp;A. Each record then had to pass the checks. ${n(a)} became actions, ${n(s)} situation facts, and ${n(r)} (${(100 * r / all).toFixed(0)}%) were rejected.
+    ${n(sum(R, x => x.demoted))} of the situation facts were called actions by the model, but the checks kept them as facts: an old event, a reason for a result, a standing aim, or something another party did.</p>
+    <table><tr><th style="width:120px">Part</th><th>What goes there</th><th>Where it comes from</th></tr>
+    <tr><td>${dot("sit")} Situation</td><td>Figures up to the case date, and facts about drivers, segments, markets and products</td><td>Figures are parsed from the statements, without a model. Facts come from MD&amp;A.</td></tr>
+    <tr><td>${dot("act")} Action</td><td>What the company decided or did, with one type from a fixed list</td><td>MD&amp;A</td></tr>
+    <tr><td>${dot("res")} Result</td><td>The next quarter's figures, and whether year-on-year revenue growth beat the year before</td><td>The next filing's statements, without a model</td></tr>
+    <tr><td>${dot("rej")} Rejected</td><td>Records that failed a check. They never reach the graph.</td><td>MD&amp;A</td></tr></table>
+    <p class="sub">Made ${esc(meta.made)}. Figures and results: ${meta.run ? esc(meta.run) : "none yet, because no finished run was found"}.
+    ${differ ? `${n(differ)} case(s) in that run hold other MD&amp;A facts than shown here. It was built from other text or with other checks.` : ""}</p></div>
+  <div class="card"><h2>Records by firm</h2><p class="bar sub">${legend([0, 1, 2])} <span>Pick a firm to open it.</span></p>
+    ${R.map(x => `<button class="rowbar" data-firm="${esc(x.ticker)}" title="${ROLE.map((l, i) => l + ": " + n(x.counts[i])).join(", ")}"><span class="l"><b>${esc(x.ticker)}</b> ${esc(x.name)}</span><span class="track">${x.counts.map((v, i) => v ? `<i class="${CLS[i]}" style="width:${100 * v / most}%"></i>` : "").join("")}</span><span class="n">${n(sum(x.counts, v => v))}</span></button>`).join("")}
+    <details><summary>Show as a table</summary><div class="tablewrap"><table><tr><th>Firm</th><th>Sector</th><th class="num">Filings</th><th class="num">Situation</th><th class="num">Action</th><th class="num">Rejected</th></tr>
+    ${R.map(x => `<tr><td>${esc(x.ticker)}</td><td>${esc(x.sector)}</td><td class="num">${x.filings}</td>${x.counts.map(v => `<td class="num">${n(v)}</td>`).join("")}</tr>`).join("")}</table></div></details></div>
+  <div class="two"><div class="card"><h2>Action types</h2><p class="sub">Actions found, by type</p>${bars(tally(R, "types"), "act", words)}</div>
+  <div class="card"><h2>Why records were rejected</h2><p class="sub">Records rejected, by the first check they failed</p>${bars(tally(R, "reasons"), "rej", words)}</div></div>`;
+}
+
+const hit = r => !query || (r[2] + " " + r[3] + " " + r[4] + " " + r[5]).toLowerCase().includes(query);
+function fact(f, j, where = true) {
+  const r = data.filings[f].records[j], F = data.filings[f];
+  return `<div class="fact">${dot(CLS[r[1]])} <b>${esc(words(r[2]))}</b> ${esc(r[3])} <span class="tag">${esc(words(r[4]))}</span>${r[7] && r[1] === 0 ? ' <span class="tag" title="The checks kept it as a fact: an old event, a reason for a result, a standing aim, or something another party did">model said action</span>' : ""}
+    ${r[1] === 2 ? `<div>Rejected: ${esc(r[6])}${r[7] ? " (model said action)" : ""}</div>` : ""}<q>${esc(r[5])}</q>
+    ${where ? `<span class="src">${esc(F.label)}, filed ${esc(F.date)}</span> <button class="link" data-go="${f},${r[0]}">See it in the text</button>` : ""}</div>`;
+}
+function figures(rows) {
+  const by = new Map();
+  for (const r of rows) { if (query && !concept(r[0]).toLowerCase().includes(query)) continue; if (!by.has(r[0])) by.set(r[0], []); by.get(r[0]).push(r); }
+  if (!by.size) return '<p class="sub">No figures to show.</p>';
+  const lines = [...by.values()].map(l => l.sort((a, b) => String(b[1]).localeCompare(a[1])));
+  lines.sort((a, b) => /revenue/i.test(b[0][0]) - /revenue/i.test(a[0][0]));
+  return `<div class="tablewrap"><table><tr><th>Line</th><th class="day">Period end</th><th class="num">Value</th><th class="num">Year on year</th></tr>${lines.map(l => { const r = l[0];
+    return `<tr title="${esc(l.map(x => x[1] + " " + (x[2] || "") + ": " + money(x[3])).join("\n"))}"><td>${esc(concept(r[0]))}</td><td class="day">${esc(r[1])}${r[2] === "annual" ? "<br>full year" : ""}</td><td class="num">${money(r[3])}</td><td class="num">${r[4] == null ? "" : (r[4] > 0 ? "+" : "") + r[4].toFixed(1) + "%"}</td></tr>`; }).join("")}</table></div>`;
+}
+const search = () => `<input id="q" type="search" placeholder="Filter by word" aria-label="Filter by word" value="${esc(query)}">`;
+
+function casesView() {
+  if (!data.cases.length) return main.innerHTML = '<div class="card">No case of this firm is complete yet. The filing text is already available.</div>';
+  const c = data.cases[caseNo], facts = c.facts.map(([f, j]) => [f, j, data.filings[f].records[j]]).filter(x => hit(x[2]));
+  const acts = facts.filter(x => x[2][1] === 1), sits = facts.filter(x => x[2][1] === 0), groups = {};
+  for (const x of acts) (groups[x[2][4]] ||= []).push(x);
+  const outcome = c.outcome === "yes" ? "Yes" : c.outcome === "no" ? "No" : c.outcome;
+  main.innerHTML = `<div class="bar"><label>Case <select id="case">${data.cases.map((x, i) => `<option value="${i}" ${i === caseNo ? "selected" : ""}>${esc(x.date)}${x.target ? " (to predict: " + esc(x.target) + ")" : " (past case)"}</option>`).join("")}</select></label>${search()}
+    <span class="sub">Built from ${c.filings.map(i => esc(data.filings[i].label)).join(", ")}. A fact repeated in several filings is shown once.</span></div>
+  <div class="three"><section class="card top-sit"><h2>Situation</h2><p class="sub">What was known on ${esc(c.date)}</p>
+    <h3>Statement figures (${n(new Set(c.figures.map(r => r[0])).size)} lines, newest period; hover for the others)</h3>${figures(c.figures)}
+    <h3>Facts from MD&amp;A (${n(sits.length)})</h3>${sits.map(x => fact(x[0], x[1])).join("") || '<p class="sub">None.</p>'}</section>
+  <section class="card top-act"><h2>Action</h2><p class="sub">What the company decided or did: ${n(acts.length)}, by type</p>
+    ${Object.entries(groups).sort((a, b) => b[1].length - a[1].length).map(([t, l]) => `<h3>${esc(words(t))} (${l.length})</h3>${l.map(x => fact(x[0], x[1])).join("")}`).join("") || '<p class="sub">None.</p>'}</section>
+  <section class="card top-res"><h2>Result</h2>${c.outcome == null ? '<p class="sub">Comes from a finished run. None was found for this case.</p>' : `<p class="sub">Public on ${esc(c.known)}, hidden from the arms before that</p>
+    <p>Revenue growth beat the year before: <b>${esc(outcome)}</b></p><h3>Figures of the next quarter</h3>${figures(c.results)}`}</section></div>`;
+}
+
+function spans(text, recs) {   // 0 nothing, else 3 = action, 2 = situation, 1 = rejected: the strongest wins where quotes overlap
+  const level = new Uint8Array(text.length);
+  for (const r of recs) {
+    const w = r[5].match(/[a-z0-9]+/gi); if (!w || !show[r[1]]) continue;
+    const find = ws => new RegExp(ws.join("[^a-z0-9]+"), "i").exec(text);
+    let from = -1, to = -1, m = find(w);
+    if (m) { from = m.index; to = from + m[0].length; }
+    else if (w.length > 5) { const a = find(w.slice(0, 3)), b = find(w.slice(-3)); if (a && b && b.index > a.index && b.index - a.index < 2 * r[5].length) { from = a.index; to = b.index + b[0].length; } }
+    const v = [2, 3, 1][r[1]];
+    for (let i = from; i >= 0 && i < to; i++) if (level[i] < v) level[i] = v;
+  }
+  let out = "", i = 0;
+  while (i < text.length) { let j = i; while (j < text.length && level[j] === level[i]) j++;
+    const s = esc(text.slice(i, j)); out += level[i] ? `<mark class="${{3: "m1", 2: "m0", 1: "m2"}[level[i]]}">${s}</mark>` : s; i = j; }
+  return out;
+}
+function textView() {
+  const F = data.filings[filingNo], by = new Map();
+  F.records.forEach((r, j) => { if (!by.has(r[0])) by.set(r[0], []); by.get(r[0]).push(j); });
+  const count = [0, 1, 2].map(i => F.records.filter(r => r[1] === i).length);
+  const parts = F.chunks.map(([id, text, prose]) => {
+    const js = (by.get(id) || []).filter(j => show[F.records[j][1]] && hit(F.records[j])).sort((a, b) => [1, 0, 2][F.records[a][1]] - [1, 0, 2][F.records[b][1]]);
+    if (query && !js.length) return "";
+    return `<div class="passage ${js.length ? "" : "none"}" id="c${id}"><div class="txt">${spans(text, js.map(j => F.records[j]))}</div><div>${js.map(j => fact(filingNo, j, false)).join("") || `<span class="sub">${prose ? "Nothing extracted here" : "Heading or table, not sent to the model"}</span>`}</div></div>`; });
+  main.innerHTML = `<div class="bar"><label>Filing <select id="filing">${data.filings.map((f, i) => `<option value="${i}" ${i === filingNo ? "selected" : ""}>${esc(f.label)}, filed ${esc(f.date)}</option>`).join("")}</select></label>
+    ${ROLE.map((l, i) => `<label class="key"><input type="checkbox" data-show="${i}" ${show[i] ? "checked" : ""}>${dot(CLS[i])}${l} (${n(count[i])})</label>`).join("")}${search()}</div>
+  <div class="card">${parts.join("") || '<p class="sub">No record matches.</p>'}</div>`;
+  if (goTo != null) { const el = $("c" + goTo); goTo = null; if (el) { el.scrollIntoView({block: "center"}); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 2500); } }
+}
+function rejectedView() {
+  const all = []; data.filings.forEach((F, f) => F.records.forEach((r, j) => { if (r[1] === 2) all.push([f, j, r]); }));
+  const why = tally([{r: all.reduce((t, x) => (t[x[2][6]] = (t[x[2][6]] || 0) + 1, t), {})}], "r"), list = all.filter(x => (!reason || x[2][6] === reason) && hit(x[2]));
+  main.innerHTML = `<div class="card"><h2>Why ${n(all.length)} records were rejected</h2><p class="sub">Pick a reason to see only those records.</p>${bars(why, "rej", words, "data-reason")}</div>
+  <div class="bar">${search()}${reason ? `<button data-reason="">Show all reasons</button>` : ""}<span class="sub">${n(list.length)} record(s)${reason ? ": " + esc(reason) : ""}${list.length > 300 ? ", first 300 shown" : ""}</span></div>
+  <div class="card">${list.slice(0, 300).map(x => fact(x[0], x[1])).join("") || '<p class="sub">None.</p>'}</div>`;
+}
+function draw() {
+  $("tabs").innerHTML = firm ? TABS.map(([k, l]) => `<button data-tab="${k}" aria-pressed="${k === tab}">${l}</button>`).join("") : "";
+  if (!firm) return overview();
+  ({cases: casesView, text: textView, rejected: rejectedView})[tab]();
+}
+async function open_(t) {
+  firm = t; $("firm").value = t || ""; caseNo = filingNo = 0; reason = query = "";
+  if (t) { main.textContent = "Loading…"; const got = loaded[t] ||= await unpack("firm-" + t); if (firm !== t) return; data = got; caseNo = Math.max(0, data.cases.length - 1); filingNo = data.filings.length - 1; }
+  draw(); scrollTo(0, 0);
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.firm) open_(d.firm);
+  else if (d.tab) { tab = d.tab; query = ""; draw(); scrollTo(0, 0); }
+  else if ("reason" in d) { reason = d.reason; draw(); }
+  else if (d.go) { const [f, c] = d.go.split(",").map(Number); filingNo = f; goTo = c; tab = "text"; query = ""; show = [true, true, true]; draw(); }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "firm") open_(t.value || null);
+  else if (t.id === "case") { caseNo = +t.value; draw(); }
+  else if (t.id === "filing") { filingNo = +t.value; draw(); }
+  else if (t.dataset.show) { show[+t.dataset.show] = t.checked; draw(); }
+});
+let wait; document.addEventListener("input", e => { if (e.target.id !== "q") return; clearTimeout(wait);
+  wait = setTimeout(() => { const at = e.target.selectionStart; query = e.target.value.trim().toLowerCase(); draw(); $("q").focus(); try { $("q").setSelectionRange(at, at); } catch (_) {} }, 250); });
+unpack("meta").then(m => { meta = m;
+  $("firm").innerHTML = `<option value="">All firms</option>` + m.firms.map(x => `<option value="${esc(x.ticker)}">${esc(x.ticker)} ${esc(x.name)}</option>`).join(""); draw();
+}).catch(e => { main.textContent = "This page could not be opened (" + e.message + "). It needs a current version of Chrome, Edge, Firefox or Safari."; });
+</script>
+</body>
+</html>

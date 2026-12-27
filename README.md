@@ -193,6 +193,7 @@ uv run sar-graphrag plan --tickers pilot3          # EDGAR coverage table only, 
 uv run sar-graphrag build --tickers pilot3         # build only; prints the RUN_ID it saved
 uv run sar-graphrag measure                        # measure the most recent saved build
 uv run sar-graphrag measure --run-id <RUN_ID> --verify   # a specific build, plus the extraction check
+uv run sar-graphrag view                           # extraction_view.html: what went to Situation, Action, Result, or was rejected
 uv run sar-graphrag run                            # build then measure the study firms in one go
 uv run sar-graphrag restore-cache run20260919_183419   # reuse a previous run's extraction cache from HF
 uv run sar-graphrag ladybug-query runs/<RUN_ID>/case_graph.lbdb MGEE 2025-08-01
@@ -205,6 +206,10 @@ builds you made yourself.
 Everything expensive (extraction, chunk layouts, embeddings, merge decisions, factor profiles) is cached in `concept_cache/`, so a
 re-run after a crash only pays for what's missing. Each stage writes a snapshot to `runs/<RUN_ID>/checkpoints/<stage>/`
 and, when `HF_TOKEN` and `HF_REPO_ID` are set, pushes it to Hugging Face as one commit.
+
+`view` only reads the cache and the run snapshots and makes no model or SEC call, so it also works while a build is
+running (it then shows the filings finished so far). `--firms AUB,SXI` limits it to some firms. It applies the checks in
+the code as it is now, so a changed check can be seen before the next `build`.
 
 From Python or a notebook:
 
@@ -252,6 +257,7 @@ conn.execute("MATCH (c:SarCase)-[r:REPORTS]->(m:Entity) RETURN m.name, count(*) 
 | `build/bundle.py` | new: saves / loads a build so measurement can run in a separate process |
 | `measure/graph_quality.py` | §6a/6f connectivity and schema report (O2) |
 | `measure/extraction_check.py` | §6c LLM-as-judge verification of the extracted triples (O2) |
+| `measure/extraction_view.py` | new: `view`, one HTML page of the extracted and rejected records beside the filing text |
 | `measure/backtest.py` | §8 forecasting test (predict), evaluation step, feasibility report (O3 / O4) |
 | `measure/evaluation.py` | §8b pre-registered evaluation statistics |
 | `pipeline.py` | `run_all`: build then measure in one process |

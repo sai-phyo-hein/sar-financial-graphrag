@@ -71,6 +71,11 @@ def _main(argv=None):
     p_run.add_argument("--confirmatory", action="store_true", help="as for build")
     p_run.add_argument("--verify", action="store_true", help="run the LLM-as-judge extraction check")
     p_run.add_argument("--fullctx", action="store_true", help="also run the full-context arm (expensive)")
+    p_view = sub.add_parser("view", help="write one HTML page of what was extracted: Situation, Action, Result and rejected records "
+                                         "(only reads saved work; no model calls)")
+    p_view.add_argument("--firms", help="comma list of tickers (default: every firm extracted so far)")
+    p_view.add_argument("--run-id", help="run to take the figures and results from (default: the newest)")
+    p_view.add_argument("--out", default="extraction_view.html", help="page to write (default: extraction_view.html)")
     p_draw = sub.add_parser("draw-study-firms", help="draw the study firm list (primary + reserve firms per sector) from the universe")
     p_draw.add_argument("--universe", help="universe CSV (default: COHORT_UNIVERSE, data/sp600_universe.csv)")
     p_draw.add_argument("--sectors", help="';'-separated sectors (default: STUDY_SECTORS)")
@@ -107,6 +112,9 @@ def _main(argv=None):
         run_measure(run_id=args.run_id)
     elif args.cmd == "run":
         run_all(stop_after=args.stop_after)
+    elif args.cmd == "view":
+        from .measure.extraction_view import write_extraction_view
+        write_extraction_view(args.out, run_id=args.run_id, firms=args.firms.split(",") if args.firms else None)
     elif args.cmd == "draw-study-firms":
         from .build.sampling import draw_study_firms, write_study_firms
         sectors = [x.strip() for x in args.sectors.split(";") if x.strip()] if args.sectors else cfg.STUDY_SECTORS
