@@ -65,11 +65,12 @@ def plan_cohorts(cohorts, plan_fn, per_cohort=None, n_targets=None):
     return plans, cohort_of, report
 
 
-def draw_study_firms(universe_path, sectors, per_cohort=None, seed=None, include_removed=False):
+def draw_study_firms(universe_path, sectors, per_cohort=None, seed=None, exclude_removed=False):
     """Draw the study firm list from the universe CSV: every firm of each chosen sector, shuffled with
     ``seed``; the first ``per_cohort`` are ``primary``, the rest ``reserve``. Firms the universe marks
-    as removed from the index (``removed_from_index`` non-empty) are left out unless ``include_removed``,
-    since a firm acquired or delisted mid-window rarely has its full set of target quarters."""
+    as removed from the index are KEPT: leaving them out would use information from after the forecast
+    dates (survivorship bias). A removed firm that lacks the full set of targets is replaced by a reserve
+    at plan time like any other. ``exclude_removed`` drops them anyway (sensitivity check only)."""
     import random
     per_cohort = cfg.FIRMS_PER_COHORT if per_cohort is None else per_cohort
     rng = random.Random(cfg.RANDOM_SEED if seed is None else seed)
@@ -79,7 +80,7 @@ def draw_study_firms(universe_path, sectors, per_cohort=None, seed=None, include
         t = (r.get("ticker") or r.get("symbol") or "").strip().upper()
         if not t or t in seen:
             continue
-        if not include_removed and (r.get("removed_from_index") or "").strip():
+        if exclude_removed and (r.get("removed_from_index") or "").strip():
             continue
         seen.add(t)
         by_sector[(r.get("sector") or "").strip()].append({**r, "ticker": t})

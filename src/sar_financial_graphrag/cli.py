@@ -54,7 +54,8 @@ def main(argv=None):
     p_draw.add_argument("--sectors", help="';'-separated sectors (default: STUDY_SECTORS)")
     p_draw.add_argument("--per-cohort", type=int, help="primary firms per sector (default: FIRMS_PER_COHORT)")
     p_draw.add_argument("--seed", type=int, help="random seed (default: RANDOM_SEED)")
-    p_draw.add_argument("--include-removed", action="store_true", help="keep firms marked as removed from the index")
+    p_draw.add_argument("--exclude-removed", action="store_true",
+                        help="drop firms that later left the index (survivorship bias; sensitivity check only)")
     p_draw.add_argument("--out", help="output CSV (default: STUDY_FIRMS, data/study_firms.csv)")
     p_restore = sub.add_parser("restore-cache", help="pull a previous run's cache tarball from Hugging Face")
     p_restore.add_argument("run_id", help="the run ID whose cache to restore")
@@ -86,7 +87,7 @@ def main(argv=None):
         from .build.sampling import draw_study_firms, write_study_firms
         sectors = [x.strip() for x in args.sectors.split(";") if x.strip()] if args.sectors else cfg.STUDY_SECTORS
         rows = draw_study_firms(args.universe or cfg.COHORT_UNIVERSE, sectors, per_cohort=args.per_cohort,
-                                seed=args.seed, include_removed=args.include_removed)
+                                seed=args.seed, exclude_removed=args.exclude_removed)
         write_study_firms(args.out or cfg.STUDY_FIRMS, rows)
     elif args.cmd == "restore-cache":
         restore_cache_from_hf(args.run_id)

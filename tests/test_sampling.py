@@ -22,14 +22,14 @@ def _universe_csv(tmp_path):
 def test_draw_study_firms_primary_then_reserves(tmp_path):
     u = _universe_csv(tmp_path)
     rows = draw_study_firms(u, ["Banks", "Utilities"], per_cohort=15, seed=1)
-    assert [r["sector"] for r in rows] == ["Banks"] * 19 + ["Utilities"] * 19     # removed firm left out
-    assert "BA0" not in {r["ticker"] for r in rows}
+    assert [r["sector"] for r in rows] == ["Banks"] * 20 + ["Utilities"] * 20     # firms that left later are kept
+    assert "BA0" in {r["ticker"] for r in rows}
     banks = [r for r in rows if r["sector"] == "Banks"]
-    assert [r["draw_rank"] for r in banks] == list(range(1, 20))
-    assert [r["status"] for r in banks] == ["primary"] * 15 + ["reserve"] * 4
+    assert [r["draw_rank"] for r in banks] == list(range(1, 21))
+    assert [r["status"] for r in banks] == ["primary"] * 15 + ["reserve"] * 5
     assert [r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=1)] == [r["ticker"] for r in banks]
     assert [r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=2)] != [r["ticker"] for r in banks]
-    assert "BA0" in {r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=1, include_removed=True)}
+    assert "BA0" not in {r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=1, exclude_removed=True)}
     with pytest.raises(ValueError):
         draw_study_firms(u, ["Tiny"], per_cohort=15)
     with pytest.raises(ValueError):

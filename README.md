@@ -105,7 +105,9 @@ Two files in `data/`:
   CIK, how the sector was sourced, and whether the firm has since left the index).
 - `study_firms.csv`: **the firms the study runs on.** 5 sectors x 15 `primary` firms drawn at random within sector
   from the universe (seed `RANDOM_SEED`=42), followed in each sector by every other firm of that sector as a
-  `reserve`, in random order (`draw_rank`). Firms that have left the index are not drawn.
+  `reserve`, in random order (`draw_rank`). Firms that left the index after the forecast dates are kept in the draw:
+  dropping them would use later information (survivorship bias). One that can't supply its targets is replaced by
+  a reserve like any other.
 
 The sectors of the current draw are **provisional**: Financials, Industrials, Consumer Discretionary, Health Care
 and Information Technology (the five largest in the universe). To change them, redraw the file:

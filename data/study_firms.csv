@@ -1,431 +1,442 @@
 ticker,company,sector,sub_industry,cik,draw_rank,status
-AX,AXOS FINANCIAL INC,Financials,Regional Banks,0001299709,1,primary
-PRG,PROG HOLDINGS INC,Financials,Consumer Finance,0001808834,2,primary
-SFNC,SIMMONS FIRST NATL CORP-CL A,Financials,Regional Banks,0000090498,3,primary
+AUB,ATLANTIC UNION BANKSHARES CO,Financials,Regional Banks,0000883948,1,primary
+VCTR,VICTORY CAPITAL HOLDING - A,Financials,Asset Management & Custody Banks,0001570827,2,primary
+KMPR,KEMPER CORP,Financials,Multi-line Insurance,0000860748,3,primary
 WD,WALKER & DUNLOP INC,Financials,Commercial & Residential Mortgage Finance,0001497770,4,primary
-SBSI,SOUTHSIDE BANCSHARES INC,Financials,Regional Banks,0000705432,5,primary
-DCOM,DIME COMMERCIAL BANCSHARES I,Financials,Regional Banks,0000846617,6,primary
-SEZL,SEZZLE INC,Financials,Transaction & Payment Processing Services,0001662991,7,primary
-RELY,REMITLY GLOBAL INC,Financials,Transaction & Payment Processing Services,0001782170,8,primary
-SNEX,STONEX GROUP INC,Financials,Investment Banking & Brokerage,0000913760,9,primary
-VCTR,VICTORY CAPITAL HOLDING - A,Financials,Asset Management & Custody Banks,0001570827,10,primary
-FHB,FIRST HAWAIIAN INC,Financials,Regional Banks,0000036377,11,primary
-PFS,PROVIDENT FINANCIAL SERVICES,Financials,Regional Banks,0001178970,12,primary
-RITM,RITHM CAPITAL CORP,Financials,Mortgage REITs,0001556593,13,primary
-EBC,EASTERN BANKSHARES INC,Financials,Regional Banks,0001810546,14,primary
-BKU,BANKUNITED INC,Financials,Regional Banks,0001504008,15,primary
-LAZ,LAZARD INC,Financials,Diversified Capital Markets,0001311370,16,reserve
-PLMR,PALOMAR HOLDINGS INC,Financials,Property & Casualty Insurance,0001761312,17,reserve
-SPNT,SIRIUSPOINT LTD,Financials,Reinsurance,0001576018,18,reserve
+PRG,PROG HOLDINGS INC,Financials,Consumer Finance,0001808834,5,primary
+DAVE,DAVE INC,Financials,Consumer Finance,0001841408,6,primary
+HCI,HCI GROUP INC,Financials,Property & Casualty Insurance,0001400810,7,primary
+PFBC,PREFERRED BANK/LOS ANGELES,Financials,Regional Banks,0001492165,8,primary
+SPNT,SIRIUSPOINT LTD,Financials,Reinsurance,0001576018,9,primary
+STBA,S & T BANCORP INC,Financials,Regional Banks,0000719220,10,primary
+MC,MOELIS & CO - CLASS A,Financials,Investment Banking & Brokerage,0001596967,11,primary
+WU,WESTERN UNION CO,Financials,Transaction & Payment Processing Services,0001365135,12,primary
+RNST,RENASANT CORP,Financials,Regional Banks,0000715072,13,primary
+DFIN,DONNELLEY FINANCIAL SOLUTION,Financials,Financial Exchanges & Data,0001669811,14,primary
+BGC,BGC GROUP INC-A,Financials,Investment Banking & Brokerage,0001094831,15,primary
+EGBN,EAGLE BANCORP INC,Financials,Regional Banks,0001050441,16,reserve
+HFWA,HERITAGE FINANCIAL CORP,Financials,Regional Banks,0001046025,17,reserve
+NBTB,N B T BANCORP INC,Financials,Regional Banks,0000790359,18,reserve
 GSHD,GOOSEHEAD INSURANCE INC -A,Financials,Insurance Brokers,0001726978,19,reserve
-MKTX,MARKETAXESS HOLDINGS INC,Financials,Financial Exchanges & Data,0001278021,20,reserve
-AUB,ATLANTIC UNION BANKSHARES CO,Financials,Regional Banks,0000883948,21,reserve
-KMPR,KEMPER CORP,Financials,Multi-line Insurance,0000860748,22,reserve
-STBA,S & T BANCORP INC,Financials,Regional Banks,0000719220,23,reserve
-UFCS,UNITED FIRE GROUP INC,Financials,Property & Casualty Insurance,0000101199,24,reserve
-ARR,ARMOUR RESIDENTIAL REIT INC,Financials,Mortgage REITs,0001428205,25,reserve
+INDB,INDEPENDENT BANK CORP/MA,Financials,Regional Banks,0000776901,20,reserve
+ARR,ARMOUR RESIDENTIAL REIT INC,Financials,Mortgage REITs,0001428205,21,reserve
+RELY,REMITLY GLOBAL INC,Financials,Transaction & Payment Processing Services,0001782170,22,reserve
+LNC,LINCOLN NATIONAL CORP,Financials,Multi-line Insurance,0000059558,23,reserve
+SFNC,SIMMONS FIRST NATL CORP-CL A,Financials,Regional Banks,0000090498,24,reserve
+APAM,ARTISAN PARTNERS ASSET MA -A,Financials,Asset Management & Custody Banks,0001517302,25,reserve
 ABCB,AMERIS BANCORP,Financials,Regional Banks,0000351569,26,reserve
-PFBC,PREFERRED BANK/LOS ANGELES,Financials,Regional Banks,0001492165,27,reserve
-NAVI,NAVIENT CORP,Financials,Consumer Finance,0002152623,28,reserve
-CPF,CENTRAL PACIFIC FINANCIAL CO,Financials,Regional Banks,0000701347,29,reserve
-PIPR,PIPER SANDLER COS,Financials,Investment Banking & Brokerage,0001230245,30,reserve
-CATY,CATHAY GENERAL BANCORP,Financials,Regional Banks,0000861842,31,reserve
-HAFC,HANMI FINANCIAL CORPORATION,Financials,Regional Banks,0001109242,32,reserve
-FBNC,FIRST BANCORP/NC,Financials,Regional Banks,0000811589,33,reserve
+PFS,PROVIDENT FINANCIAL SERVICES,Financials,Regional Banks,0001178970,27,reserve
+NBHC,NATIONAL BANK HOLD-CL A,Financials,Regional Banks,0001475841,28,reserve
+CNS,COHEN & STEERS INC,Financials,Asset Management & Custody Banks,0001284812,29,reserve
+PJT,PJT PARTNERS INC - A,Financials,Investment Banking & Brokerage,0001626115,30,reserve
+CASH,PATHWARD FINANCIAL INC,Financials,Regional Banks,0000907471,31,reserve
+SFBS,SERVISFIRST BANCSHARES INC,Financials,Regional Banks,0001430723,32,reserve
+FBK,FB FINANCIAL CORP,Financials,Regional Banks,0001649749,33,reserve
 GNW,GENWORTH FINANCIAL INC,Financials,Multi-line Insurance,0001276520,34,reserve
-MC,MOELIS & CO - CLASS A,Financials,Investment Banking & Brokerage,0001596967,35,reserve
-EZPW,EZCORP INC-CL A,Financials,Consumer Finance,0000876523,36,reserve
-MCY,MERCURY GENERAL CORP,Financials,Property & Casualty Insurance,0000064996,37,reserve
-EFC,ELLINGTON FINANCIAL INC,Financials,Specialized Finance,0001411342,38,reserve
-JXN,JACKSON FINANCIAL INC-A,Financials,Life & Health Insurance,0001822993,39,reserve
-EVTC,EVERTEC INC,Financials,Transaction & Payment Processing Services,0001559865,40,reserve
-INDB,INDEPENDENT BANK CORP/MA,Financials,Regional Banks,0000776901,41,reserve
-HFWA,HERITAGE FINANCIAL CORP,Financials,Regional Banks,0001046025,42,reserve
-OFG,OFG BANCORP,Financials,Regional Banks,0001030469,43,reserve
-CBU,COMMUNITY FINANCIAL SYSTEM I,Financials,Regional Banks,0000723188,44,reserve
-LKFN,LAKELAND FINANCIAL CORP,Financials,Regional Banks,0000721994,45,reserve
-MBIN,MERCHANTS BANCORP/IN,Financials,Regional Banks,0001629019,46,reserve
-CFFN,CAPITOL FEDERAL FINANCIAL IN,Financials,Regional Banks,0001490906,47,reserve
-FBK,FB FINANCIAL CORP,Financials,Regional Banks,0001649749,48,reserve
-STC,STEWART INFORMATION SERVICES,Financials,Property & Casualty Insurance,0000094344,49,reserve
-WABC,WESTAMERICA BANCORPORATION,Financials,Regional Banks,0000311094,50,reserve
-CHCO,CITY HOLDING CO,Financials,Regional Banks,0000726854,51,reserve
-APAM,ARTISAN PARTNERS ASSET MA -A,Financials,Asset Management & Custody Banks,0001517302,52,reserve
-HMN,HORACE MANN EDUCATORS,Financials,Multi-line Insurance,0000850141,53,reserve
-SAFT,SAFETY INSURANCE GROUP INC,Financials,Property & Casualty Insurance,0001172052,54,reserve
-BXMT,BLACKSTONE MORTGAGE TRU-CL A,Financials,Mortgage REITs,0001061630,55,reserve
-FULT,FULTON FINANCIAL CORP,Financials,Regional Banks,0000700564,56,reserve
-WT,WISDOMTREE INC,Financials,Asset Management & Custody Banks,0000880631,57,reserve
-FBP,FIRST BANCORP PUERTO RICO,Financials,Regional Banks,0001057706,58,reserve
-ACT,ENACT HOLDINGS INC,Financials,Commercial & Residential Mortgage Finance,0001823529,59,reserve
-TMP,TOMPKINS FINANCIAL CORP,Financials,Regional Banks,0001005817,60,reserve
-NBTB,N B T BANCORP INC,Financials,Regional Banks,0000790359,61,reserve
-NIC,NICOLET BANKSHARES INC,Financials,Regional Banks,0001174850,62,reserve
-EIG,EMPLOYERS HOLDINGS INC,Financials,Property & Casualty Insurance,0001379041,63,reserve
-FG,F&G ANNUITIES & LIFE INC,Financials,Life & Health Insurance,0001934850,64,reserve
-ENVA,ENOVA INTERNATIONAL INC,Financials,Consumer Finance,0001529864,65,reserve
-BANC,BANC OF CALIFORNIA INC,Financials,Regional Banks,0001169770,66,reserve
-NMIH,NMI HOLDINGS INC,Financials,Commercial & Residential Mortgage Finance,0001547903,67,reserve
-BGC,BGC GROUP INC-A,Financials,Investment Banking & Brokerage,0001094831,68,reserve
-HTH,HILLTOP HOLDINGS INC,Financials,Regional Banks,0001265131,69,reserve
-AMSF,AMERISAFE INC,Financials,Property & Casualty Insurance,0001018979,70,reserve
-ECPG,ENCORE CAPITAL GROUP INC,Financials,Consumer Finance,0001084961,71,reserve
-FCF,FIRST COMMONWEALTH FINL CORP,Financials,Regional Banks,0000712537,72,reserve
-FFBC,FIRST FINANCIAL BANCORP,Financials,Regional Banks,0000708955,73,reserve
-BANR,BANNER CORPORATION,Financials,Regional Banks,0000946673,74,reserve
-FIBK,FIRST INTERSTATE BANCSYS-A,Financials,Regional Banks,0000860413,75,reserve
-TBBK,BANCORP INC/THE,Financials,Regional Banks,0001295401,76,reserve
-VIRT,VIRTU FINANCIAL INC-CLASS A,Financials,Financial Exchanges & Data,0001592386,77,reserve
-WU,WESTERN UNION CO,Financials,Transaction & Payment Processing Services,0001365135,78,reserve
-STEP,STEPSTONE GROUP INC-CLASS A,Financials,Asset Management & Custody Banks,0001796022,79,reserve
-CACC,CREDIT ACCEPTANCE CORP,Financials,Specialized Finance,0000885550,80,reserve
-PRK,PARK NATIONAL CORP,Financials,Regional Banks,0000805676,81,reserve
-FBRT,FRANKLIN BSP REALTY TRUST IN,Financials,Mortgage REITs,0001562528,82,reserve
-TRMK,TRUSTMARK CORP,Financials,Regional Banks,0000036146,83,reserve
-CASH,PATHWARD FINANCIAL INC,Financials,Regional Banks,0000907471,84,reserve
-AAMI,ACADIAN ASSET MANAGEMENT INC,Financials,Asset Management & Custody Banks,0001748824,85,reserve
-WRLD,WORLD ACCEPTANCE CORP,Financials,Consumer Finance,0000108385,86,reserve
-TRST,TRUSTCO BANK CORP NY,Financials,Regional Banks,0000357301,87,reserve
-HOPE,HOPE BANCORP INC,Financials,Regional Banks,0001128361,88,reserve
-WAFD,WAFD INC,Financials,Regional Banks,0000936528,89,reserve
-HASI,HA SUSTAINABLE INFRASTRUCTUR,Financials,Specialized Finance,0001561894,90,reserve
-UCB,UNITED COMMUNITY BANKS/GA,Financials,Regional Banks,0000857855,91,reserve
-RNST,RENASANT CORP,Financials,Regional Banks,0000715072,92,reserve
-PMT,PENNYMAC MORTGAGE INVESTMENT,Financials,Mortgage REITs,0001464423,93,reserve
-SBCF,SEACOAST BANKING CORP/FL,Financials,Regional Banks,0000730708,94,reserve
-CNS,COHEN & STEERS INC,Financials,Asset Management & Custody Banks,0001284812,95,reserve
-NBHC,NATIONAL BANK HOLD-CL A,Financials,Regional Banks,0001475841,96,reserve
-TFIN,TRIUMPH FINANCIAL INC,Financials,Regional Banks,0001539638,97,reserve
-PAYO,PAYONEER GLOBAL INC,Financials,Transaction & Payment Processing Services,0001845815,98,reserve
-LNC,LINCOLN NATIONAL CORP,Financials,Multi-line Insurance,0000059558,99,reserve
-DAVE,DAVE INC,Financials,Consumer Finance,0001841408,100,reserve
-CUBI,CUSTOMERS BANCORP INC,Financials,Regional Banks,0001488813,101,reserve
-TRUP,TRUPANION INC,Financials,Life & Health Insurance,0001371285,102,reserve
-WSFS,WSFS FINANCIAL CORP,Financials,Regional Banks,0000828944,103,reserve
-AGO,ASSURED GUARANTY LTD,Financials,Property & Casualty Insurance,0001273813,104,reserve
-HCI,HCI GROUP INC,Financials,Property & Casualty Insurance,0001400810,105,reserve
-NWBI,NORTHWEST BANCSHARES INC,Financials,Regional Banks,0001471265,106,reserve
-BANF,BANCFIRST CORP,Financials,Regional Banks,0000760498,107,reserve
-NATL,NCR ATLEOS CORP,Financials,Transaction & Payment Processing Services,0001974138,108,reserve
-VRTS,VIRTUS INVESTMENT PARTNERS,Financials,Asset Management & Custody Banks,0000883237,109,reserve
-RDN,RADIAN GROUP INC,Financials,Property & Casualty Insurance,0000890926,110,reserve
-BBT,BEACON FINANCIAL CORP,Financials,Regional Banks,0001108134,111,reserve
-WSBC,WESBANCO INC,Financials,Regional Banks,0000203596,112,reserve
-BOH,BANK OF HAWAII CORP,Financials,Regional Banks,0000046195,113,reserve
-CVBF,CVB FINANCIAL CORP,Financials,Regional Banks,0000354647,114,reserve
-DFIN,DONNELLEY FINANCIAL SOLUTION,Financials,Financial Exchanges & Data,0001669811,115,reserve
-EGBN,EAGLE BANCORP INC,Financials,Regional Banks,0001050441,116,reserve
-SFBS,SERVISFIRST BANCSHARES INC,Financials,Regional Banks,0001430723,117,reserve
-ADAM,ADAMAS TRUST INC,Financials,Mortgage REITs,0001273685,118,reserve
-BFH,BREAD FINANCIAL HOLDINGS INC,Financials,Consumer Finance,0001101215,119,reserve
-PJT,PJT PARTNERS INC - A,Financials,Investment Banking & Brokerage,0001626115,120,reserve
-HTLD,HEARTLAND EXPRESS INC,Industrials,Cargo Ground Transportation,0000799233,1,primary
-FA,FIRST ADVANTAGE CORP,Industrials,Human Resource & Employment Services,0001210677,2,primary
-GFF,GRIFFON CORP,Industrials,Building Products,0000050725,3,primary
-TNC,TENNANT CO,Industrials,Industrial Machinery & Supplies & Components,0000097134,4,primary
-KFY,KORN FERRY,Industrials,Human Resource & Employment Services,0000056679,5,primary
-LQDT,LIQUIDITY SERVICES INC,Industrials,Diversified Support Services,0001235468,6,primary
-RUSHA,RUSH ENTERPRISES INC-CL A,Industrials,Construction Machinery & Heavy Transportation Equipment,0001012019,7,primary
-GEO,GEO GROUP INC/THE,Industrials,Environmental & Facilities Services,0000923796,8,primary
+SBSI,SOUTHSIDE BANCSHARES INC,Financials,Regional Banks,0000705432,35,reserve
+EVTC,EVERTEC INC,Financials,Transaction & Payment Processing Services,0001559865,36,reserve
+SBCF,SEACOAST BANKING CORP/FL,Financials,Regional Banks,0000730708,37,reserve
+ECPG,ENCORE CAPITAL GROUP INC,Financials,Consumer Finance,0001084961,38,reserve
+STC,STEWART INFORMATION SERVICES,Financials,Property & Casualty Insurance,0000094344,39,reserve
+ENVA,ENOVA INTERNATIONAL INC,Financials,Consumer Finance,0001529864,40,reserve
+JXN,JACKSON FINANCIAL INC-A,Financials,Life & Health Insurance,0001822993,41,reserve
+FULT,FULTON FINANCIAL CORP,Financials,Regional Banks,0000700564,42,reserve
+HTH,HILLTOP HOLDINGS INC,Financials,Regional Banks,0001265131,43,reserve
+PAYO,PAYONEER GLOBAL INC,Financials,Transaction & Payment Processing Services,0001845815,44,reserve
+CATY,CATHAY GENERAL BANCORP,Financials,Regional Banks,0000861842,45,reserve
+FG,F&G ANNUITIES & LIFE INC,Financials,Life & Health Insurance,0001934850,46,reserve
+MBIN,MERCHANTS BANCORP/IN,Financials,Regional Banks,0001629019,47,reserve
+CBU,COMMUNITY FINANCIAL SYSTEM I,Financials,Regional Banks,0000723188,48,reserve
+EZPW,EZCORP INC-CL A,Financials,Consumer Finance,0000876523,49,reserve
+STEP,STEPSTONE GROUP INC-CLASS A,Financials,Asset Management & Custody Banks,0001796022,50,reserve
+WABC,WESTAMERICA BANCORPORATION,Financials,Regional Banks,0000311094,51,reserve
+LAZ,LAZARD INC,Financials,Diversified Capital Markets,0001311370,52,reserve
+AMSF,AMERISAFE INC,Financials,Property & Casualty Insurance,0001018979,53,reserve
+NATL,NCR ATLEOS CORP,Financials,Transaction & Payment Processing Services,0001974138,54,reserve
+PMT,PENNYMAC MORTGAGE INVESTMENT,Financials,Mortgage REITs,0001464423,55,reserve
+SNEX,STONEX GROUP INC,Financials,Investment Banking & Brokerage,0000913760,56,reserve
+BOH,BANK OF HAWAII CORP,Financials,Regional Banks,0000046195,57,reserve
+FIBK,FIRST INTERSTATE BANCSYS-A,Financials,Regional Banks,0000860413,58,reserve
+WT,WISDOMTREE INC,Financials,Asset Management & Custody Banks,0000880631,59,reserve
+FBNC,FIRST BANCORP/NC,Financials,Regional Banks,0000811589,60,reserve
+ABR,ARBOR REALTY TRUST INC,Financials,Mortgage REITs,0001253986,61,reserve
+TRMK,TRUSTMARK CORP,Financials,Regional Banks,0000036146,62,reserve
+NIC,NICOLET BANKSHARES INC,Financials,Regional Banks,0001174850,63,reserve
+CFFN,CAPITOL FEDERAL FINANCIAL IN,Financials,Regional Banks,0001490906,64,reserve
+FFBC,FIRST FINANCIAL BANCORP,Financials,Regional Banks,0000708955,65,reserve
+EIG,EMPLOYERS HOLDINGS INC,Financials,Property & Casualty Insurance,0001379041,66,reserve
+AX,AXOS FINANCIAL INC,Financials,Regional Banks,0001299709,67,reserve
+NWBI,NORTHWEST BANCSHARES INC,Financials,Regional Banks,0001471265,68,reserve
+BFH,BREAD FINANCIAL HOLDINGS INC,Financials,Consumer Finance,0001101215,69,reserve
+MCY,MERCURY GENERAL CORP,Financials,Property & Casualty Insurance,0000064996,70,reserve
+HOPE,HOPE BANCORP INC,Financials,Regional Banks,0001128361,71,reserve
+AGO,ASSURED GUARANTY LTD,Financials,Property & Casualty Insurance,0001273813,72,reserve
+EBC,EASTERN BANKSHARES INC,Financials,Regional Banks,0001810546,73,reserve
+FBRT,FRANKLIN BSP REALTY TRUST IN,Financials,Mortgage REITs,0001562528,74,reserve
+FCF,FIRST COMMONWEALTH FINL CORP,Financials,Regional Banks,0000712537,75,reserve
+BANF,BANCFIRST CORP,Financials,Regional Banks,0000760498,76,reserve
+FHB,FIRST HAWAIIAN INC,Financials,Regional Banks,0000036377,77,reserve
+TFIN,TRIUMPH FINANCIAL INC,Financials,Regional Banks,0001539638,78,reserve
+VIRT,VIRTU FINANCIAL INC-CLASS A,Financials,Financial Exchanges & Data,0001592386,79,reserve
+UFCS,UNITED FIRE GROUP INC,Financials,Property & Casualty Insurance,0000101199,80,reserve
+TBBK,BANCORP INC/THE,Financials,Regional Banks,0001295401,81,reserve
+BXMT,BLACKSTONE MORTGAGE TRU-CL A,Financials,Mortgage REITs,0001061630,82,reserve
+RDN,RADIAN GROUP INC,Financials,Property & Casualty Insurance,0000890926,83,reserve
+FBP,FIRST BANCORP PUERTO RICO,Financials,Regional Banks,0001057706,84,reserve
+TRST,TRUSTCO BANK CORP NY,Financials,Regional Banks,0000357301,85,reserve
+CACC,CREDIT ACCEPTANCE CORP,Financials,Specialized Finance,0000885550,86,reserve
+AAMI,ACADIAN ASSET MANAGEMENT INC,Financials,Asset Management & Custody Banks,0001748824,87,reserve
+WRLD,WORLD ACCEPTANCE CORP,Financials,Consumer Finance,0000108385,88,reserve
+TRUP,TRUPANION INC,Financials,Life & Health Insurance,0001371285,89,reserve
+HMN,HORACE MANN EDUCATORS,Financials,Multi-line Insurance,0000850141,90,reserve
+WAFD,WAFD INC,Financials,Regional Banks,0000936528,91,reserve
+HAFC,HANMI FINANCIAL CORPORATION,Financials,Regional Banks,0001109242,92,reserve
+UCB,UNITED COMMUNITY BANKS/GA,Financials,Regional Banks,0000857855,93,reserve
+RITM,RITHM CAPITAL CORP,Financials,Mortgage REITs,0001556593,94,reserve
+PLMR,PALOMAR HOLDINGS INC,Financials,Property & Casualty Insurance,0001761312,95,reserve
+SAFT,SAFETY INSURANCE GROUP INC,Financials,Property & Casualty Insurance,0001172052,96,reserve
+CHCO,CITY HOLDING CO,Financials,Regional Banks,0000726854,97,reserve
+NAVI,NAVIENT CORP,Financials,Consumer Finance,0002152623,98,reserve
+TMP,TOMPKINS FINANCIAL CORP,Financials,Regional Banks,0001005817,99,reserve
+OFG,OFG BANCORP,Financials,Regional Banks,0001030469,100,reserve
+LKFN,LAKELAND FINANCIAL CORP,Financials,Regional Banks,0000721994,101,reserve
+CVBF,CVB FINANCIAL CORP,Financials,Regional Banks,0000354647,102,reserve
+CPF,CENTRAL PACIFIC FINANCIAL CO,Financials,Regional Banks,0000701347,103,reserve
+TWO,TWO HARBORS INVESTMENT CORP,Financials,Mortgage REITs,0001465740,104,reserve
+WSFS,WSFS FINANCIAL CORP,Financials,Regional Banks,0000828944,105,reserve
+ADAM,ADAMAS TRUST INC,Financials,Mortgage REITs,0001273685,106,reserve
+HASI,HA SUSTAINABLE INFRASTRUCTUR,Financials,Specialized Finance,0001561894,107,reserve
+NMIH,NMI HOLDINGS INC,Financials,Commercial & Residential Mortgage Finance,0001547903,108,reserve
+BANC,BANC OF CALIFORNIA INC,Financials,Regional Banks,0001169770,109,reserve
+MKTX,MARKETAXESS HOLDINGS INC,Financials,Financial Exchanges & Data,0001278021,110,reserve
+VRTS,VIRTUS INVESTMENT PARTNERS,Financials,Asset Management & Custody Banks,0000883237,111,reserve
+PRK,PARK NATIONAL CORP,Financials,Regional Banks,0000805676,112,reserve
+BANR,BANNER CORPORATION,Financials,Regional Banks,0000946673,113,reserve
+WSBC,WESBANCO INC,Financials,Regional Banks,0000203596,114,reserve
+BKU,BANKUNITED INC,Financials,Regional Banks,0001504008,115,reserve
+CUBI,CUSTOMERS BANCORP INC,Financials,Regional Banks,0001488813,116,reserve
+DCOM,DIME COMMERCIAL BANCSHARES I,Financials,Regional Banks,0000846617,117,reserve
+EFC,ELLINGTON FINANCIAL INC,Financials,Specialized Finance,0001411342,118,reserve
+SEZL,SEZZLE INC,Financials,Transaction & Payment Processing Services,0001662991,119,reserve
+ACT,ENACT HOLDINGS INC,Financials,Commercial & Residential Mortgage Finance,0001823529,120,reserve
+BBT,BEACON FINANCIAL CORP,Financials,Regional Banks,0001108134,121,reserve
+PIPR,PIPER SANDLER COS,Financials,Investment Banking & Brokerage,0001230245,122,reserve
+SXI,STANDEX INTERNATIONAL CORP,Industrials,Industrial Machinery & Supplies & Components,0000310354,1,primary
+EPAC,ENERPAC TOOL GROUP CORP,Industrials,Industrial Machinery & Supplies & Components,0000006955,2,primary
+HNI,HNI CORP,Industrials,Office Services & Supplies,0000048287,3,primary
+KAI,KADANT INC,Industrials,Industrial Machinery & Supplies & Components,0000886346,4,primary
+JBLU,JETBLUE AIRWAYS CORP,Industrials,Passenger Airlines,0001158463,5,primary
+SNDR,SCHNEIDER NATIONAL INC-CL B,Industrials,Cargo Ground Transportation,0001692063,6,primary
+KRMN,KARMAN HOLDINGS INC,Industrials,Aerospace & Defense,0002040127,7,primary
+GBX,GREENBRIER COMPANIES INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000923120,8,primary
 MFP,MIDERA FOOD PROCESSI INC,Industrials,Industrial Machinery & Supplies & Components,0002088281,9,primary
-JBTM,JBT MAREL CORP,Industrials,Industrial Machinery & Supplies & Components,0001433660,10,primary
-SKYW,SKYWEST INC,Industrials,Passenger Airlines,0000793733,11,primary
-UNF,UNIFIRST CORP/MA,Industrials,Diversified Support Services,0000717954,12,primary
-WOR,WORTHINGTON ENTERPRISES INC,Industrials,Building Products,0000108516,13,primary
-MYRG,MYR GROUP INC/DELAWARE,Industrials,Construction & Engineering,0000700923,14,primary
-PRIM,PRIMORIS SERVICES CORP,Industrials,Construction & Engineering,0001361538,15,primary
-BCC,BOISE CASCADE CO,Industrials,Building Products,0001328581,16,reserve
-VRRM,VERRA MOBILITY CORP,Industrials,Data Processing & Outsourced Services,0001682745,17,reserve
-ALGT,ALLEGIANT TRAVEL CO,Industrials,Passenger Airlines,0001362468,18,reserve
-ECG,EVERUS CONSTRUCTION GROUP,Industrials,Construction & Engineering,0002015845,19,reserve
-ESE,ESCO TECHNOLOGIES INC,Industrials,Industrial Machinery & Supplies & Components,0000866706,20,reserve
-DXPE,DXP ENTERPRISES INC,Industrials,Trading Companies & Distributors,0001020710,21,reserve
-ALG,ALAMO GROUP INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000897077,22,reserve
-ZWS,ZURN ELKAY WATER SOLUTIONS C,Industrials,Industrial Machinery & Supplies & Components,0001439288,23,reserve
-FELE,FRANKLIN ELECTRIC CO INC,Industrials,Industrial Machinery & Supplies & Components,0000038725,24,reserve
-WSC,WILLSCOT HOLDINGS CORP,Industrials,Office Services & Supplies,0001647088,25,reserve
-KMT,KENNAMETAL INC,Industrials,Industrial Machinery & Supplies & Components,0000055242,26,reserve
-FSS,FEDERAL SIGNAL CORP,Industrials,Construction Machinery & Heavy Transportation Equipment,0000277509,27,reserve
-AIN,ALBANY INTL CORP-CL A,Industrials,Industrial Machinery & Supplies & Components,0000819793,28,reserve
-CXW,CORECIVIC INC,Industrials,Diversified Support Services,0001070985,29,reserve
-GBX,GREENBRIER COMPANIES INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000923120,30,reserve
-HNI,HNI CORP,Industrials,Office Services & Supplies,0000048287,31,reserve
-AIR,AAR CORP,Industrials,Aerospace & Defense,0000001750,32,reserve
-CNXC,CONCENTRIX CORP,Industrials,Data Processing & Outsourced Services,0001803599,33,reserve
-MBC,MASTERBRAND INC,Industrials,Building Products,0001941365,34,reserve
-LNN,LINDSAY CORP,Industrials,Agricultural & Farm Machinery,0000836157,35,reserve
-APOG,APOGEE ENTERPRISES INC,Industrials,Building Products,0000006845,36,reserve
-RUN,SUNRUN INC,Industrials,Building Products,0001469367,37,reserve
-GTES,GATES INDUSTRIAL CORP LTD,Industrials,Industrial Machinery & Supplies & Components,0001718512,38,reserve
-PBI,PITNEY BOWES INC,Industrials,Office Services & Supplies,0000078814,39,reserve
-LZ,LEGALZOOMCOM INC,Industrials,Research & Consulting Services,0001286139,40,reserve
-OPLN,OPENLANE INC,Industrials,Diversified Support Services,0001395942,41,reserve
-HAYW,HAYWARD HOLDINGS INC,Industrials,Electrical Components & Equipment,0001834622,42,reserve
-RHI,ROBERT HALF INC,Industrials,Human Resource & Employment Services,0000315213,43,reserve
-ATMU,ATMUS FILTRATION TECHNOLOGIE,Industrials,Industrial Machinery & Supplies & Components,0001921963,44,reserve
-EPAC,ENERPAC TOOL GROUP CORP,Industrials,Industrial Machinery & Supplies & Components,0000006955,45,reserve
-ASTE,ASTEC INDUSTRIES INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000792987,46,reserve
-AZZ,AZZ INC,Industrials,Heavy Electrical Equipment,0000008947,47,reserve
-JBLU,JETBLUE AIRWAYS CORP,Industrials,Passenger Airlines,0001158463,48,reserve
-MLKN,MILLERKNOLL INC,Industrials,Office Services & Supplies,0000066382,49,reserve
-MBGL,MOBILITY GLOBAL INC,Industrials,Data Processing & Outsourced Services,0002090312,50,reserve
-VSEC,VSE CORP,Industrials,Aerospace & Defense,0000102752,51,reserve
-KAI,KADANT INC,Industrials,Industrial Machinery & Supplies & Components,0000886346,52,reserve
-VVX,V2X INC,Industrials,Aerospace & Defense,0001601548,53,reserve
-SXI,STANDEX INTERNATIONAL CORP,Industrials,Industrial Machinery & Supplies & Components,0000310354,54,reserve
-WERN,WERNER ENTERPRISES INC,Industrials,Cargo Ground Transportation,0000793074,55,reserve
-TILE,INTERFACE INC,Industrials,Office Services & Supplies,0000715787,56,reserve
-RXO,RXO INC,Industrials,Cargo Ground Transportation,0001929561,57,reserve
-CSW,CSW INDUSTRIALS INC,Industrials,Industrial Conglomerates,0001624794,58,reserve
-NSP,INSPERITY INC,Industrials,Human Resource & Employment Services,0001000753,59,reserve
-MWA,MUELLER WATER PRODUCTS INC-A,Industrials,Industrial Machinery & Supplies & Components,0001350593,60,reserve
-LYFT,LYFT INC-A,Industrials,Passenger Ground Transportation,0001759509,61,reserve
-NX,QUANEX BUILDING PRODUCTS,Industrials,Building Products,0001423221,62,reserve
-ABM,ABM INDUSTRIES INC,Industrials,Environmental & Facilities Services,0000771497,63,reserve
-NPK,NATIONAL PRESTO INDS INC,Industrials,Aerospace & Defense,0000080172,64,reserve
-UPWK,UPWORK INC,Industrials,Human Resource & Employment Services,0001627475,65,reserve
-MRTN,MARTEN TRANSPORT LTD,Industrials,Cargo Ground Transportation,0000799167,66,reserve
-HUBG,HUB GROUP INC-CL A,Industrials,Air Freight & Logistics,0000940942,67,reserve
-ROCK,GIBRALTAR INDUSTRIES INC,Industrials,Building Products,0000912562,68,reserve
-KRMN,KARMAN HOLDINGS INC,Industrials,Aerospace & Defense,0002040127,69,reserve
-HCSG,HEALTHCARE SERVICES GROUP,Industrials,Environmental & Facilities Services,0000731012,70,reserve
-REZI,RESIDEO TECHNOLOGIES INC,Industrials,Trading Companies & Distributors,0001740332,71,reserve
-VSTS,VESTIS CORP,Industrials,Diversified Support Services,0001967649,72,reserve
-AGX,ARGAN INC,Industrials,Construction & Engineering,0000100591,73,reserve
-ROAD,CONSTRUCTION PARTNERS INC-A,Industrials,Construction & Engineering,0001718227,74,reserve
-GVA,GRANITE CONSTRUCTION INC,Industrials,Construction & Engineering,0000861459,75,reserve
-PRLB,PROTO LABS INC,Industrials,Industrial Machinery & Supplies & Components,0001443669,76,reserve
-NPO,ENPRO INC,Industrials,Industrial Machinery & Supplies & Components,0001164863,77,reserve
-TRN,TRINITY INDUSTRIES INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000099780,78,reserve
-MAN,MANPOWERGROUP INC,Industrials,Human Resource & Employment Services,0000871763,79,reserve
-MATX,MATSON INC,Industrials,Marine Transportation,0000003453,80,reserve
-ARCB,ARCBEST CORP,Industrials,Cargo Ground Transportation,0000894405,81,reserve
-SNDR,SCHNEIDER NATIONAL INC-CL B,Industrials,Cargo Ground Transportation,0001692063,82,reserve
-MRCY,MERCURY SYSTEMS INC,Industrials,Electrical Components & Equipment,0001049521,83,reserve
-DNOW,DNOW INC,Industrials,Trading Companies & Distributors,0001599617,84,reserve
-TPC,TUTOR PERINI CORP,Industrials,Construction & Engineering,0000077543,85,reserve
-DLX,DELUXE CORP,Industrials,Commercial Printing,0000027996,86,reserve
-BRC,BRADY CORPORATION - CL A,Industrials,Commercial Printing,0000746598,87,reserve
-AMTM,AMENTUM HOLDINGS INC,Industrials,Diversified Support Services,0002011286,88,reserve
-AWI,ARMSTRONG WORLD INDUSTRIES,Industrials,Building Products,0000007431,89,reserve
-PAYC,PAYCOM SOFTWARE INC,Industrials,Human Resource & Employment Services,0001590955,90,reserve
-POWL,POWELL INDUSTRIES INC,Industrials,Electrical Components & Equipment,0000080420,91,reserve
-CWST,CASELLA WASTE SYSTEMS INC-A,Industrials,Environmental & Facilities Services,0000911177,92,reserve
-LCII,LCI INDUSTRIES,Consumer Discretionary,Automotive Parts & Equipment,0000763744,1,primary
-THRM,GENTHERM INC,Consumer Discretionary,Automotive Parts & Equipment,0000903129,2,primary
-PENN,PENN ENTERTAINMENT INC,Consumer Discretionary,Casinos & Gaming,0000921738,3,primary
-WGO,WINNEBAGO INDUSTRIES,Consumer Discretionary,Automobile Manufacturers,0000107687,4,primary
-KSS,KOHLS CORP,Consumer Discretionary,Broadline Retail,0000885639,5,primary
-SONO,SONOS INC,Consumer Discretionary,Consumer Electronics,0001314727,6,primary
-KTB,KONTOOR BRANDS INC,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001760965,7,primary
-CAKE,CHEESECAKE FACTORY INC/THE,Consumer Discretionary,Restaurants,0000887596,8,primary
-GT,GOODYEAR TIRE & RUBBER CO,Consumer Discretionary,Tires & Rubber,0000042582,9,primary
-DAN,DANA INC,Consumer Discretionary,Automotive Parts & Equipment,0000026780,10,primary
+DNOW,DNOW INC,Industrials,Trading Companies & Distributors,0001599617,10,primary
+ROAD,CONSTRUCTION PARTNERS INC-A,Industrials,Construction & Engineering,0001718227,11,primary
+POWL,POWELL INDUSTRIES INC,Industrials,Electrical Components & Equipment,0000080420,12,primary
+LYFT,LYFT INC-A,Industrials,Passenger Ground Transportation,0001759509,13,primary
+REZI,RESIDEO TECHNOLOGIES INC,Industrials,Trading Companies & Distributors,0001740332,14,primary
+VRRM,VERRA MOBILITY CORP,Industrials,Data Processing & Outsourced Services,0001682745,15,primary
+AZZ,AZZ INC,Industrials,Heavy Electrical Equipment,0000008947,16,reserve
+PAYC,PAYCOM SOFTWARE INC,Industrials,Human Resource & Employment Services,0001590955,17,reserve
+TPC,TUTOR PERINI CORP,Industrials,Construction & Engineering,0000077543,18,reserve
+ALG,ALAMO GROUP INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000897077,19,reserve
+FA,FIRST ADVANTAGE CORP,Industrials,Human Resource & Employment Services,0001210677,20,reserve
+ESE,ESCO TECHNOLOGIES INC,Industrials,Industrial Machinery & Supplies & Components,0000866706,21,reserve
+DXPE,DXP ENTERPRISES INC,Industrials,Trading Companies & Distributors,0001020710,22,reserve
+AIR,AAR CORP,Industrials,Aerospace & Defense,0000001750,23,reserve
+ZWS,ZURN ELKAY WATER SOLUTIONS C,Industrials,Industrial Machinery & Supplies & Components,0001439288,24,reserve
+FELE,FRANKLIN ELECTRIC CO INC,Industrials,Industrial Machinery & Supplies & Components,0000038725,25,reserve
+MATX,MATSON INC,Industrials,Marine Transportation,0000003453,26,reserve
+HCSG,HEALTHCARE SERVICES GROUP,Industrials,Environmental & Facilities Services,0000731012,27,reserve
+GEO,GEO GROUP INC/THE,Industrials,Environmental & Facilities Services,0000923796,28,reserve
+AGX,ARGAN INC,Industrials,Construction & Engineering,0000100591,29,reserve
+CWST,CASELLA WASTE SYSTEMS INC-A,Industrials,Environmental & Facilities Services,0000911177,30,reserve
+FSS,FEDERAL SIGNAL CORP,Industrials,Construction Machinery & Heavy Transportation Equipment,0000277509,31,reserve
+KFY,KORN FERRY,Industrials,Human Resource & Employment Services,0000056679,32,reserve
+AIN,ALBANY INTL CORP-CL A,Industrials,Industrial Machinery & Supplies & Components,0000819793,33,reserve
+BRC,BRADY CORPORATION - CL A,Industrials,Commercial Printing,0000746598,34,reserve
+MBC,MASTERBRAND INC,Industrials,Building Products,0001941365,35,reserve
+LNN,LINDSAY CORP,Industrials,Agricultural & Farm Machinery,0000836157,36,reserve
+AMTM,AMENTUM HOLDINGS INC,Industrials,Diversified Support Services,0002011286,37,reserve
+RUN,SUNRUN INC,Industrials,Building Products,0001469367,38,reserve
+GFF,GRIFFON CORP,Industrials,Building Products,0000050725,39,reserve
+WSC,WILLSCOT HOLDINGS CORP,Industrials,Office Services & Supplies,0001647088,40,reserve
+NPO,ENPRO INC,Industrials,Industrial Machinery & Supplies & Components,0001164863,41,reserve
+WOR,WORTHINGTON ENTERPRISES INC,Industrials,Building Products,0000108516,42,reserve
+GVA,GRANITE CONSTRUCTION INC,Industrials,Construction & Engineering,0000861459,43,reserve
+RUSHA,RUSH ENTERPRISES INC-CL A,Industrials,Construction Machinery & Heavy Transportation Equipment,0001012019,44,reserve
+ASTE,ASTEC INDUSTRIES INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000792987,45,reserve
+ECG,EVERUS CONSTRUCTION GROUP,Industrials,Construction & Engineering,0002015845,46,reserve
+ARCB,ARCBEST CORP,Industrials,Cargo Ground Transportation,0000894405,47,reserve
+AWI,ARMSTRONG WORLD INDUSTRIES,Industrials,Building Products,0000007431,48,reserve
+HUBG,HUB GROUP INC-CL A,Industrials,Air Freight & Logistics,0000940942,49,reserve
+UNF,UNIFIRST CORP/MA,Industrials,Diversified Support Services,0000717954,50,reserve
+MBGL,MOBILITY GLOBAL INC,Industrials,Data Processing & Outsourced Services,0002090312,51,reserve
+VSEC,VSE CORP,Industrials,Aerospace & Defense,0000102752,52,reserve
+JBTM,JBT MAREL CORP,Industrials,Industrial Machinery & Supplies & Components,0001433660,53,reserve
+VVX,V2X INC,Industrials,Aerospace & Defense,0001601548,54,reserve
+MWA,MUELLER WATER PRODUCTS INC-A,Industrials,Industrial Machinery & Supplies & Components,0001350593,55,reserve
+WERN,WERNER ENTERPRISES INC,Industrials,Cargo Ground Transportation,0000793074,56,reserve
+TILE,INTERFACE INC,Industrials,Office Services & Supplies,0000715787,57,reserve
+RXO,RXO INC,Industrials,Cargo Ground Transportation,0001929561,58,reserve
+CNXC,CONCENTRIX CORP,Industrials,Data Processing & Outsourced Services,0001803599,59,reserve
+NX,QUANEX BUILDING PRODUCTS,Industrials,Building Products,0001423221,60,reserve
+MRTN,MARTEN TRANSPORT LTD,Industrials,Cargo Ground Transportation,0000799167,61,reserve
+LQDT,LIQUIDITY SERVICES INC,Industrials,Diversified Support Services,0001235468,62,reserve
+NSP,INSPERITY INC,Industrials,Human Resource & Employment Services,0001000753,63,reserve
+ABM,ABM INDUSTRIES INC,Industrials,Environmental & Facilities Services,0000771497,64,reserve
+MYRG,MYR GROUP INC/DELAWARE,Industrials,Construction & Engineering,0000700923,65,reserve
+UPWK,UPWORK INC,Industrials,Human Resource & Employment Services,0001627475,66,reserve
+MRCY,MERCURY SYSTEMS INC,Industrials,Electrical Components & Equipment,0001049521,67,reserve
+HTLD,HEARTLAND EXPRESS INC,Industrials,Cargo Ground Transportation,0000799233,68,reserve
+ROCK,GIBRALTAR INDUSTRIES INC,Industrials,Building Products,0000912562,69,reserve
+KMT,KENNAMETAL INC,Industrials,Industrial Machinery & Supplies & Components,0000055242,70,reserve
+HAYW,HAYWARD HOLDINGS INC,Industrials,Electrical Components & Equipment,0001834622,71,reserve
+PRLB,PROTO LABS INC,Industrials,Industrial Machinery & Supplies & Components,0001443669,72,reserve
+VSTS,VESTIS CORP,Industrials,Diversified Support Services,0001967649,73,reserve
+ACA,ARCOSA INC,Industrials,Construction & Engineering,0001739445,74,reserve
+RHI,ROBERT HALF INC,Industrials,Human Resource & Employment Services,0000315213,75,reserve
+GTES,GATES INDUSTRIAL CORP LTD,Industrials,Industrial Machinery & Supplies & Components,0001718512,76,reserve
+PRIM,PRIMORIS SERVICES CORP,Industrials,Construction & Engineering,0001361538,77,reserve
+NPK,NATIONAL PRESTO INDS INC,Industrials,Aerospace & Defense,0000080172,78,reserve
+TRN,TRINITY INDUSTRIES INC,Industrials,Construction Machinery & Heavy Transportation Equipment,0000099780,79,reserve
+LZ,LEGALZOOMCOM INC,Industrials,Research & Consulting Services,0001286139,80,reserve
+MAN,MANPOWERGROUP INC,Industrials,Human Resource & Employment Services,0000871763,81,reserve
+APOG,APOGEE ENTERPRISES INC,Industrials,Building Products,0000006845,82,reserve
+SKYW,SKYWEST INC,Industrials,Passenger Airlines,0000793733,83,reserve
+MLKN,MILLERKNOLL INC,Industrials,Office Services & Supplies,0000066382,84,reserve
+DLX,DELUXE CORP,Industrials,Commercial Printing,0000027996,85,reserve
+TNC,TENNANT CO,Industrials,Industrial Machinery & Supplies & Components,0000097134,86,reserve
+CXW,CORECIVIC INC,Industrials,Diversified Support Services,0001070985,87,reserve
+BCC,BOISE CASCADE CO,Industrials,Building Products,0001328581,88,reserve
+ALGT,ALLEGIANT TRAVEL CO,Industrials,Passenger Airlines,0001362468,89,reserve
+ATMU,ATMUS FILTRATION TECHNOLOGIE,Industrials,Industrial Machinery & Supplies & Components,0001921963,90,reserve
+OPLN,OPENLANE INC,Industrials,Diversified Support Services,0001395942,91,reserve
+PBI,PITNEY BOWES INC,Industrials,Office Services & Supplies,0000078814,92,reserve
+CSW,CSW INDUSTRIALS INC,Industrials,Industrial Conglomerates,0001624794,93,reserve
+KSS,KOHLS CORP,Consumer Discretionary,Broadline Retail,0000885639,1,primary
+ETSY,ETSY INC,Consumer Discretionary,Broadline Retail,0001370637,2,primary
+THRM,GENTHERM INC,Consumer Discretionary,Automotive Parts & Equipment,0000903129,3,primary
+MHO,M/I HOMES INC,Consumer Discretionary,Homebuilding,0000799292,4,primary
+WGO,WINNEBAGO INDUSTRIES,Consumer Discretionary,Automobile Manufacturers,0000107687,5,primary
+SBH,SALLY BEAUTY HOLDINGS INC,Consumer Discretionary,Other Specialty Retail,0001368458,6,primary
+CAKE,CHEESECAKE FACTORY INC/THE,Consumer Discretionary,Restaurants,0000887596,7,primary
+SONO,SONOS INC,Consumer Discretionary,Consumer Electronics,0001314727,8,primary
+LAUR,LAUREATE EDUCATION INC,Consumer Discretionary,Education Services,0000912766,9,primary
+LCII,LCI INDUSTRIES,Consumer Discretionary,Automotive Parts & Equipment,0000763744,10,primary
 DCH,DAUCH CORPORATION,Consumer Discretionary,Automotive Parts & Equipment,0001062231,11,primary
-LGIH,LGI HOMES INC,Consumer Discretionary,Homebuilding,0001580670,12,primary
-ETSY,ETSY INC,Consumer Discretionary,Broadline Retail,0001370637,13,primary
-SAH,SONIC AUTOMOTIVE INC-CLASS A,Consumer Discretionary,Automotive Retail,0001043509,14,primary
-MATW,MATTHEWS INTL CORP-CLASS A,Consumer Discretionary,Specialized Consumer Services,0000063296,15,primary
-CCS,CENTURY COMMUNITIES INC,Consumer Discretionary,Homebuilding,0001576940,16,reserve
-ASO,ACADEMY SPORTS & OUTDOORS IN,Consumer Discretionary,Other Specialty Retail,0001817358,17,reserve
-SHOO,STEVEN MADDEN LTD,Consumer Discretionary,Footwear,0000913241,18,reserve
-SIG,SIGNET JEWELERS LTD,Consumer Discretionary,Other Specialty Retail,0000832988,19,reserve
-VAC,MARRIOTT VACATIONS WORLD,Consumer Discretionary,"Hotels, Resorts & Cruise Lines",0001524358,20,reserve
-EYE,NATIONAL VISION HOLDINGS INC,Consumer Discretionary,Other Specialty Retail,0001710155,21,reserve
-DFH,DREAM FINDERS HOMES INC - A,Consumer Discretionary,Homebuilding,0001825088,22,reserve
-ABG,ASBURY AUTOMOTIVE GROUP,Consumer Discretionary,Automotive Retail,0001144980,23,reserve
-MHK,MOHAWK INDUSTRIES INC,Consumer Discretionary,Home Furnishings,0000851968,24,reserve
-SABR,SABRE CORP,Consumer Discretionary,"Hotels, Resorts & Cruise Lines",0001597033,25,reserve
-POOL,POOL CORP,Consumer Discretionary,Distributors,0000945841,26,reserve
-RRR,RED ROCK RESORTS INC-CLASS A,Consumer Discretionary,Casinos & Gaming,0001653653,27,reserve
-WRBY,WARBY PARKER INC-CLASS A,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001504776,28,reserve
-HZO,MARINEMAX INC,Consumer Discretionary,Other Specialty Retail,0001057060,29,reserve
-URBN,URBAN OUTFITTERS INC,Consumer Discretionary,Apparel Retail,0000912615,30,reserve
-CRI,CARTER'S INC,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001060822,31,reserve
-CZR,CAESARS ENTERTAINMENT INC,Consumer Discretionary,Casinos & Gaming,0001590895,32,reserve
-CALY,CALLAWAY GOLF COMPANY,Consumer Discretionary,Leisure Products,0000837465,33,reserve
-PATK,PATRICK INDUSTRIES INC,Consumer Discretionary,Automotive Parts & Equipment,0000076605,34,reserve
-UAA,UNDER ARMOUR INC-CLASS A,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001336917,35,reserve
-VGNT,VERSIGENT PLC,Consumer Discretionary,Other Specialty Retail,0002078008,36,reserve
-IBP,INSTALLED BUILDING PRODUCTS,Consumer Discretionary,Homebuilding,0001580905,37,reserve
-LAUR,LAUREATE EDUCATION INC,Consumer Discretionary,Education Services,0000912766,38,reserve
-PRSU,PURSUIT ATTRACTIONS AND HOSP,Consumer Discretionary,"Hotels, Resorts & Cruise Lines",0000884219,39,reserve
-CVCO,CAVCO INDUSTRIES INC,Consumer Discretionary,Homebuilding,0000278166,40,reserve
-LZB,LA-Z-BOY INC,Consumer Discretionary,Home Furnishings,0000057131,41,reserve
-DORM,DORMAN PRODUCTS INC,Consumer Discretionary,Automotive Parts & Equipment,0000868780,42,reserve
-FOXF,FOX FACTORY HOLDING CORP,Consumer Discretionary,Automotive Parts & Equipment,0001424929,43,reserve
-MHO,M/I HOMES INC,Consumer Discretionary,Homebuilding,0000799292,44,reserve
-PRDO,PERDOCEO EDUCATION CORP,Consumer Discretionary,Education Services,0001046568,45,reserve
+PHIN,PHINIA INC,Consumer Discretionary,Automotive Retail,0001968915,12,primary
+PRDO,PERDOCEO EDUCATION CORP,Consumer Discretionary,Education Services,0001046568,13,primary
+EYE,NATIONAL VISION HOLDINGS INC,Consumer Discretionary,Other Specialty Retail,0001710155,14,primary
+DAN,DANA INC,Consumer Discretionary,Automotive Parts & Equipment,0000026780,15,primary
+SABR,SABRE CORP,Consumer Discretionary,"Hotels, Resorts & Cruise Lines",0001597033,16,reserve
+CCS,CENTURY COMMUNITIES INC,Consumer Discretionary,Homebuilding,0001576940,17,reserve
+ASO,ACADEMY SPORTS & OUTDOORS IN,Consumer Discretionary,Other Specialty Retail,0001817358,18,reserve
+URBN,URBAN OUTFITTERS INC,Consumer Discretionary,Apparel Retail,0000912615,19,reserve
+KTB,KONTOOR BRANDS INC,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001760965,20,reserve
+VAC,MARRIOTT VACATIONS WORLD,Consumer Discretionary,"Hotels, Resorts & Cruise Lines",0001524358,21,reserve
+PATK,PATRICK INDUSTRIES INC,Consumer Discretionary,Automotive Parts & Equipment,0000076605,22,reserve
+DFH,DREAM FINDERS HOMES INC - A,Consumer Discretionary,Homebuilding,0001825088,23,reserve
+ABG,ASBURY AUTOMOTIVE GROUP,Consumer Discretionary,Automotive Retail,0001144980,24,reserve
+LZB,LA-Z-BOY INC,Consumer Discretionary,Home Furnishings,0000057131,25,reserve
+HZO,MARINEMAX INC,Consumer Discretionary,Other Specialty Retail,0001057060,26,reserve
+LTH,LIFE TIME GROUP HOLDINGS INC,Consumer Discretionary,Leisure Facilities,0001869198,27,reserve
+CRI,CARTER'S INC,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001060822,28,reserve
+WRBY,WARBY PARKER INC-CLASS A,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001504776,29,reserve
+GT,GOODYEAR TIRE & RUBBER CO,Consumer Discretionary,Tires & Rubber,0000042582,30,reserve
+SIG,SIGNET JEWELERS LTD,Consumer Discretionary,Other Specialty Retail,0000832988,31,reserve
+MCRI,MONARCH CASINO & RESORT INC,Consumer Discretionary,Casinos & Gaming,0000907242,32,reserve
+OSW,ONESPAWORLD HOLDINGS LTD,Consumer Discretionary,Leisure Facilities,0001758488,33,reserve
+CZR,CAESARS ENTERTAINMENT INC,Consumer Discretionary,Casinos & Gaming,0001590895,34,reserve
+CALY,CALLAWAY GOLF COMPANY,Consumer Discretionary,Leisure Products,0000837465,35,reserve
+PENN,PENN ENTERTAINMENT INC,Consumer Discretionary,Casinos & Gaming,0000921738,36,reserve
+VSXY,VICTORIA'S SECRET & CO,Consumer Discretionary,Apparel Retail,0001856437,37,reserve
+VGNT,VERSIGENT PLC,Consumer Discretionary,Other Specialty Retail,0002078008,38,reserve
+IBP,INSTALLED BUILDING PRODUCTS,Consumer Discretionary,Homebuilding,0001580905,39,reserve
+LEG,LEGGETT & PLATT INC,Consumer Discretionary,Home Furnishings,0000058492,40,reserve
+RSI,RUSH STREET INTERACTIVE INC,Consumer Discretionary,Casinos & Gaming,0001793659,41,reserve
+CVCO,CAVCO INDUSTRIES INC,Consumer Discretionary,Homebuilding,0000278166,42,reserve
+SHOO,STEVEN MADDEN LTD,Consumer Discretionary,Footwear,0000913241,43,reserve
+DORM,DORMAN PRODUCTS INC,Consumer Discretionary,Automotive Parts & Equipment,0000868780,44,reserve
+FOXF,FOX FACTORY HOLDING CORP,Consumer Discretionary,Automotive Parts & Equipment,0001424929,45,reserve
 MTH,MERITAGE HOMES CORP,Consumer Discretionary,Homebuilding,0000833079,46,reserve
-LKQ,LKQ CORP,Consumer Discretionary,Distributors,0001065696,47,reserve
-WWW,WOLVERINE WORLD WIDE INC,Consumer Discretionary,Footwear,0000110471,48,reserve
-ADT,ADT INC,Consumer Discretionary,Specialized Consumer Services,0001703056,49,reserve
-MCRI,MONARCH CASINO & RESORT INC,Consumer Discretionary,Casinos & Gaming,0000907242,50,reserve
-VSXY,VICTORIA'S SECRET & CO,Consumer Discretionary,Apparel Retail,0001856437,51,reserve
-PTON,PELOTON INTERACTIVE INC-A,Consumer Discretionary,Leisure Products,0001639825,52,reserve
-PHIN,PHINIA INC,Consumer Discretionary,Automotive Retail,0001968915,53,reserve
-EAT,BRINKER INTERNATIONAL INC,Consumer Discretionary,Restaurants,0000703351,54,reserve
-SHAK,SHAKE SHACK INC - CLASS A,Consumer Discretionary,Restaurants,0001620533,55,reserve
-STRA,STRATEGIC EDUCATION INC,Consumer Discretionary,Education Services,0001013934,56,reserve
-PRKS,UNITED PARKS & RESORTS INC,Consumer Discretionary,Leisure Facilities,0001564902,57,reserve
-BFAM,BRIGHT HORIZONS FAMILY SOLUT,Consumer Discretionary,Specialized Consumer Services,0001437578,58,reserve
-CBRL,CRACKER BARREL OLD COUNTRY,Consumer Discretionary,Restaurants,0001067294,59,reserve
-FTDR,FRONTDOOR INC,Consumer Discretionary,Specialized Consumer Services,0001727263,60,reserve
-OSW,ONESPAWORLD HOLDINGS LTD,Consumer Discretionary,Leisure Facilities,0001758488,61,reserve
-SKY,CHAMPION HOMES INC,Consumer Discretionary,Homebuilding,0000090896,62,reserve
+PRKS,UNITED PARKS & RESORTS INC,Consumer Discretionary,Leisure Facilities,0001564902,47,reserve
+MHK,MOHAWK INDUSTRIES INC,Consumer Discretionary,Home Furnishings,0000851968,48,reserve
+LGIH,LGI HOMES INC,Consumer Discretionary,Homebuilding,0001580670,49,reserve
+WWW,WOLVERINE WORLD WIDE INC,Consumer Discretionary,Footwear,0000110471,50,reserve
+ADT,ADT INC,Consumer Discretionary,Specialized Consumer Services,0001703056,51,reserve
+MATW,MATTHEWS INTL CORP-CLASS A,Consumer Discretionary,Specialized Consumer Services,0000063296,52,reserve
+UPBD,UPBOUND GROUP INC,Consumer Discretionary,Computer & Electronics Retail,0000933036,53,reserve
+PZZA,PAPA JOHN'S INTL INC,Consumer Discretionary,Restaurants,0000901491,54,reserve
+POOL,POOL CORP,Consumer Discretionary,Distributors,0000945841,55,reserve
+EAT,BRINKER INTERNATIONAL INC,Consumer Discretionary,Restaurants,0000703351,56,reserve
+SHAK,SHAKE SHACK INC - CLASS A,Consumer Discretionary,Restaurants,0001620533,57,reserve
+STRA,STRATEGIC EDUCATION INC,Consumer Discretionary,Education Services,0001013934,58,reserve
+PRSU,PURSUIT ATTRACTIONS AND HOSP,Consumer Discretionary,"Hotels, Resorts & Cruise Lines",0000884219,59,reserve
+BFAM,BRIGHT HORIZONS FAMILY SOLUT,Consumer Discretionary,Specialized Consumer Services,0001437578,60,reserve
+CBRL,CRACKER BARREL OLD COUNTRY,Consumer Discretionary,Restaurants,0001067294,61,reserve
+FTDR,FRONTDOOR INC,Consumer Discretionary,Specialized Consumer Services,0001727263,62,reserve
 NWL,NEWELL BRANDS INC,Consumer Discretionary,Housewares & Specialties,0000814453,63,reserve
-GRBK,GREEN BRICK PARTNERS INC,Consumer Discretionary,Homebuilding,0001373670,64,reserve
-PZZA,PAPA JOHN'S INTL INC,Consumer Discretionary,Restaurants,0000901491,65,reserve
-CVSA,COVISTA INC,Consumer Discretionary,Education Services,0000730464,66,reserve
-FUN,SIX FLAGS ENTERTAINMENT CORP,Consumer Discretionary,Leisure Facilities,0001999001,67,reserve
-RSI,RUSH STREET INTERACTIVE INC,Consumer Discretionary,Casinos & Gaming,0001793659,68,reserve
-KMX,CARMAX INC,Consumer Discretionary,Automotive Retail,0001170010,69,reserve
-GPI,GROUP 1 AUTOMOTIVE INC,Consumer Discretionary,Automotive Retail,0001031203,70,reserve
-SBH,SALLY BEAUTY HOLDINGS INC,Consumer Discretionary,Other Specialty Retail,0001368458,71,reserve
-UTI,UNIVERSAL TECHNICAL INSTITUT,Consumer Discretionary,Education Services,0001261654,72,reserve
-LRN,STRIDE INC,Consumer Discretionary,Education Services,0001157408,73,reserve
-AEO,AMERICAN EAGLE OUTFITTERS,Consumer Discretionary,Apparel Retail,0000919012,74,reserve
-XPEL,XPEL INC,Consumer Discretionary,Automotive Parts & Equipment,0001767258,75,reserve
-WEN,WENDY'S CO/THE,Consumer Discretionary,Restaurants,0000030697,76,reserve
-BJRI,BJ'S RESTAURANTS INC,Consumer Discretionary,Restaurants,0001013488,77,reserve
-BOOT,BOOT BARN HOLDINGS INC,Consumer Discretionary,Apparel Retail,0001610250,78,reserve
-AAP,ADVANCE AUTO PARTS INC,Consumer Discretionary,Automotive Retail,0001158449,79,reserve
-GIII,G-III APPAREL GROUP LTD,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0000821002,80,reserve
-WINA,WINMARK CORP,Consumer Discretionary,Other Specialty Retail,0000908315,81,reserve
-GOLF,ACUSHNET HOLDINGS CORP,Consumer Discretionary,Leisure Products,0001672013,82,reserve
-SMP,STANDARD MOTOR PRODS,Consumer Discretionary,Automotive Parts & Equipment,0000093389,83,reserve
-UPBD,UPBOUND GROUP INC,Consumer Discretionary,Computer & Electronics Retail,0000933036,84,reserve
-ADNT,ADIENT PLC,Consumer Discretionary,Automotive Parts & Equipment,0001670541,85,reserve
-LTH,LIFE TIME GROUP HOLDINGS INC,Consumer Discretionary,Leisure Facilities,0001869198,86,reserve
-BKE,BUCKLE INC/THE,Consumer Discretionary,Apparel Retail,0000885245,87,reserve
-VIR,VIR BIOTECHNOLOGY INC,Health Care,Biotechnology,0001706431,1,primary
-QDEL,QUIDELORTHO CORP,Health Care,Health Care Supplies,0001906324,2,primary
-PRVA,PRIVIA HEALTH GROUP INC,Health Care,Health Care Services,0001759655,3,primary
-INVA,INNOVIVA INC,Health Care,Pharmaceuticals,0001080014,4,primary
-MMSI,MERIT MEDICAL SYSTEMS INC,Health Care,Health Care Supplies,0000856982,5,primary
-COLL,COLLEGIUM PHARMACEUTICAL INC,Health Care,Pharmaceuticals,0001267565,6,primary
-CON,CONCENTRA GROUP HOLDINGS PAR,Health Care,Health Care Services,0002014596,7,primary
-INSP,INSPIRE MEDICAL SYSTEMS INC,Health Care,Health Care Equipment,0001609550,8,primary
-PTCT,PTC THERAPEUTICS INC,Health Care,Pharmaceuticals,0001070081,9,primary
-HSTM,HEALTHSTREAM INC,Health Care,Health Care Technology,0001095565,10,primary
-PGNY,PROGYNY INC,Health Care,Health Care Services,0001551306,11,primary
-ACHC,ACADIA HEALTHCARE CO INC,Health Care,Health Care Facilities,0001520697,12,primary
-VCYT,VERACYTE INC,Health Care,Health Care Services,0001384101,13,primary
-XNCR,XENCOR INC,Health Care,Biotechnology,0001326732,14,primary
-WAY,WAYSTAR HOLDING CORP,Health Care,Health Care Technology,0001990354,15,primary
-ACAD,ACADIA PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001070494,16,reserve
-TNDM,TANDEM DIABETES CARE INC,Health Care,Health Care Equipment,0001438133,17,reserve
-PAHC,PHIBRO ANIMAL HEALTH CORP-A,Health Care,Pharmaceuticals,0001069899,18,reserve
-CERT,CERTARA INC,Health Care,Health Care Technology,0001827090,19,reserve
-AMRX,AMNEAL PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001723128,20,reserve
-LGND,LIGAND PHARMACEUTICALS,Health Care,Biotechnology,0000886163,21,reserve
-OMCL,OMNICELL INC,Health Care,Health Care Technology,0000926326,22,reserve
-ASTH,ASTRANA HEALTH INC,Health Care,Health Care Facilities,0001083446,23,reserve
-RDNT,RADNET INC,Health Care,Health Care Services,0000790526,24,reserve
-SDGR,SCHRODINGER INC,Health Care,Health Care Services,0001490978,25,reserve
-TGTX,TG THERAPEUTICS INC,Health Care,Biotechnology,0001001316,26,reserve
-HRMY,HARMONY BIOSCIENCES HOLDINGS,Health Care,Biotechnology,0001802665,27,reserve
-FTRE,FORTREA HOLDINGS INC,Health Care,Biotechnology,0001965040,28,reserve
-ALKS,ALKERMES PLC,Health Care,Pharmaceuticals,0001520262,29,reserve
-AMPH,AMPHASTAR PHARMACEUTICALS IN,Health Care,Pharmaceuticals,0001297184,30,reserve
-ITGR,INTEGER HOLDINGS CORP,Health Care,Health Care Equipment,0001114483,31,reserve
-TFX,TELEFLEX INC,Health Care,Health Care Equipment,0000096943,32,reserve
-INDV,INDIVIOR PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001625297,33,reserve
-PRGO,PERRIGO CO PLC,Health Care,Pharmaceuticals,0001585364,34,reserve
-ADMA,ADMA BIOLOGICS INC,Health Care,Biotechnology,0001368514,35,reserve
-OGN,ORGANON & CO,Health Care,Pharmaceuticals,0001821825,36,reserve
-NEO,NEOGENOMICS INC,Health Care,Health Care Services,0001077183,37,reserve
-AMN,AMN HEALTHCARE SERVICES INC,Health Care,Health Care Services,0001142750,38,reserve
-ICUI,ICU MEDICAL INC,Health Care,Health Care Supplies,0000883984,39,reserve
-CNMD,CONMED CORP,Health Care,Health Care Equipment,0000816956,40,reserve
+SMP,STANDARD MOTOR PRODS,Consumer Discretionary,Automotive Parts & Equipment,0000093389,64,reserve
+GRBK,GREEN BRICK PARTNERS INC,Consumer Discretionary,Homebuilding,0001373670,65,reserve
+PTON,PELOTON INTERACTIVE INC-A,Consumer Discretionary,Leisure Products,0001639825,66,reserve
+CVSA,COVISTA INC,Consumer Discretionary,Education Services,0000730464,67,reserve
+FUN,SIX FLAGS ENTERTAINMENT CORP,Consumer Discretionary,Leisure Facilities,0001999001,68,reserve
+RRR,RED ROCK RESORTS INC-CLASS A,Consumer Discretionary,Casinos & Gaming,0001653653,69,reserve
+KMX,CARMAX INC,Consumer Discretionary,Automotive Retail,0001170010,70,reserve
+GPI,GROUP 1 AUTOMOTIVE INC,Consumer Discretionary,Automotive Retail,0001031203,71,reserve
+SAH,SONIC AUTOMOTIVE INC-CLASS A,Consumer Discretionary,Automotive Retail,0001043509,72,reserve
+UTI,UNIVERSAL TECHNICAL INSTITUT,Consumer Discretionary,Education Services,0001261654,73,reserve
+LKQ,LKQ CORP,Consumer Discretionary,Distributors,0001065696,74,reserve
+AEO,AMERICAN EAGLE OUTFITTERS,Consumer Discretionary,Apparel Retail,0000919012,75,reserve
+XPEL,XPEL INC,Consumer Discretionary,Automotive Parts & Equipment,0001767258,76,reserve
+WEN,WENDY'S CO/THE,Consumer Discretionary,Restaurants,0000030697,77,reserve
+BJRI,BJ'S RESTAURANTS INC,Consumer Discretionary,Restaurants,0001013488,78,reserve
+BOOT,BOOT BARN HOLDINGS INC,Consumer Discretionary,Apparel Retail,0001610250,79,reserve
+AAP,ADVANCE AUTO PARTS INC,Consumer Discretionary,Automotive Retail,0001158449,80,reserve
+GIII,G-III APPAREL GROUP LTD,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0000821002,81,reserve
+WINA,WINMARK CORP,Consumer Discretionary,Other Specialty Retail,0000908315,82,reserve
+GOLF,ACUSHNET HOLDINGS CORP,Consumer Discretionary,Leisure Products,0001672013,83,reserve
+SKY,CHAMPION HOMES INC,Consumer Discretionary,Homebuilding,0000090896,84,reserve
+UAA,UNDER ARMOUR INC-CLASS A,Consumer Discretionary,"Apparel, Accessories & Luxury Goods",0001336917,85,reserve
+ADNT,ADIENT PLC,Consumer Discretionary,Automotive Parts & Equipment,0001670541,86,reserve
+LRN,STRIDE INC,Consumer Discretionary,Education Services,0001157408,87,reserve
+BKE,BUCKLE INC/THE,Consumer Discretionary,Apparel Retail,0000885245,88,reserve
+COLL,COLLEGIUM PHARMACEUTICAL INC,Health Care,Pharmaceuticals,0001267565,1,primary
+XNCR,XENCOR INC,Health Care,Biotechnology,0001326732,2,primary
+PCRX,PACIRA BIOSCIENCES INC,Health Care,Pharmaceuticals,0001396814,3,primary
+ALKS,ALKERMES PLC,Health Care,Pharmaceuticals,0001520262,4,primary
+PTCT,PTC THERAPEUTICS INC,Health Care,Pharmaceuticals,0001070081,5,primary
+GKOS,GLAUKOS CORP,Health Care,Health Care Equipment,0001192448,6,primary
+VCYT,VERACYTE INC,Health Care,Health Care Services,0001384101,7,primary
+QDEL,QUIDELORTHO CORP,Health Care,Health Care Supplies,0001906324,8,primary
+OGN,ORGANON & CO,Health Care,Pharmaceuticals,0001821825,9,primary
+CON,CONCENTRA GROUP HOLDINGS PAR,Health Care,Health Care Services,0002014596,10,primary
+WAY,WAYSTAR HOLDING CORP,Health Care,Health Care Technology,0001990354,11,primary
+ITGR,INTEGER HOLDINGS CORP,Health Care,Health Care Equipment,0001114483,12,primary
+NHC,NATIONAL HEALTHCARE CORP,Health Care,Health Care Facilities,0001047335,13,primary
+LQDA,LIQUIDIA CORP,Health Care,Pharmaceuticals,0001819576,14,primary
+ACHC,ACADIA HEALTHCARE CO INC,Health Care,Health Care Facilities,0001520697,15,primary
+RCUS,ARCUS BIOSCIENCES INC,Health Care,Biotechnology,0001724521,16,reserve
+INSP,INSPIRE MEDICAL SYSTEMS INC,Health Care,Health Care Equipment,0001609550,17,reserve
+ACAD,ACADIA PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001070494,18,reserve
+NEOG,NEOGEN CORP,Health Care,Health Care Supplies,0000711377,19,reserve
+INDV,INDIVIOR PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001625297,20,reserve
+BLFS,BIOLIFE SOLUTIONS INC,Health Care,Health Care Supplies,0000834365,21,reserve
+AMRX,AMNEAL PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001723128,22,reserve
+LMAT,LEMAITRE VASCULAR INC,Health Care,Health Care Equipment,0001158895,23,reserve
+SUPN,SUPERNUS PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001356576,24,reserve
+PGNY,PROGYNY INC,Health Care,Health Care Services,0001551306,25,reserve
+ASTH,ASTRANA HEALTH INC,Health Care,Health Care Facilities,0001083446,26,reserve
+AMPH,AMPHASTAR PHARMACEUTICALS IN,Health Care,Pharmaceuticals,0001297184,27,reserve
+OMCL,OMNICELL INC,Health Care,Health Care Technology,0000926326,28,reserve
+RDNT,RADNET INC,Health Care,Health Care Services,0000790526,29,reserve
+FTRE,FORTREA HOLDINGS INC,Health Care,Biotechnology,0001965040,30,reserve
+ENOV,ENOVIS CORP,Health Care,Health Care Equipment,0001420800,31,reserve
+AZTA,AZENTA INC,Health Care,Life Sciences Tools & Services,0000933974,32,reserve
+CNMD,CONMED CORP,Health Care,Health Care Equipment,0000816956,33,reserve
+TNDM,TANDEM DIABETES CARE INC,Health Care,Health Care Equipment,0001438133,34,reserve
+SRPT,SAREPTA THERAPEUTICS INC,Health Care,Biotechnology,0000873303,35,reserve
+IART,INTEGRA LIFESCIENCES HOLDING,Health Care,Health Care Equipment,0000917520,36,reserve
+PTGX,PROTAGONIST THERAPEUTICS INC,Health Care,Biotechnology,0001377121,37,reserve
+ADMA,ADMA BIOLOGICS INC,Health Care,Biotechnology,0001368514,38,reserve
+UFPT,UFP TECHNOLOGIES INC,Health Care,Health Care Equipment,0000914156,39,reserve
+TFX,TELEFLEX INC,Health Care,Health Care Equipment,0000096943,40,reserve
 PBH,PRESTIGE CONSUMER HEALTHCARE,Health Care,Pharmaceuticals,0001295947,41,reserve
-NHC,NATIONAL HEALTHCARE CORP,Health Care,Health Care Facilities,0001047335,42,reserve
-AHCO,ADAPTHEALTH CORP,Health Care,Health Care Equipment,0001725255,43,reserve
-AORT,ARTIVION INC,Health Care,Health Care Equipment,0000784199,44,reserve
-ALHC,ALIGNMENT HEALTHCARE INC,Health Care,Health Care Services,0001832466,45,reserve
-RCUS,ARCUS BIOSCIENCES INC,Health Care,Biotechnology,0001724521,46,reserve
-SRPT,SAREPTA THERAPEUTICS INC,Health Care,Biotechnology,0000873303,47,reserve
-ANIP,ANI PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001023024,48,reserve
-LQDA,LIQUIDIA CORP,Health Care,Pharmaceuticals,0001819576,49,reserve
-LMAT,LEMAITRE VASCULAR INC,Health Care,Health Care Equipment,0001158895,50,reserve
-LFST,LIFESTANCE HEALTH GROUP INC,Health Care,Health Care Services,0001845257,51,reserve
-USPH,U.S. PHYSICAL THERAPY INC,Health Care,Health Care Facilities,0000885978,52,reserve
-STAA,STAAR SURGICAL CO,Health Care,Health Care Equipment,0000718937,53,reserve
-TMDX,TRANSMEDICS GROUP INC,Health Care,Health Care Equipment,0001756262,54,reserve
-ENOV,ENOVIS CORP,Health Care,Health Care Equipment,0001420800,55,reserve
-UFPT,UFP TECHNOLOGIES INC,Health Care,Health Care Equipment,0000914156,56,reserve
-VCEL,VERICEL CORP,Health Care,Biotechnology,0000887359,57,reserve
-MD,PEDIATRIX MEDICAL GROUP INC,Health Care,Health Care Services,0000893949,58,reserve
-PTGX,PROTAGONIST THERAPEUTICS INC,Health Care,Biotechnology,0001377121,59,reserve
-NEOG,NEOGEN CORP,Health Care,Health Care Supplies,0000711377,60,reserve
+MD,PEDIATRIX MEDICAL GROUP INC,Health Care,Health Care Services,0000893949,42,reserve
+USPH,U.S. PHYSICAL THERAPY INC,Health Care,Health Care Facilities,0000885978,43,reserve
+HSTM,HEALTHSTREAM INC,Health Care,Health Care Technology,0001095565,44,reserve
+CERT,CERTARA INC,Health Care,Health Care Technology,0001827090,45,reserve
+PAHC,PHIBRO ANIMAL HEALTH CORP-A,Health Care,Pharmaceuticals,0001069899,46,reserve
+PRVA,PRIVIA HEALTH GROUP INC,Health Care,Health Care Services,0001759655,47,reserve
+NEO,NEOGENOMICS INC,Health Care,Health Care Services,0001077183,48,reserve
+AHCO,ADAPTHEALTH CORP,Health Care,Health Care Equipment,0001725255,49,reserve
+AORT,ARTIVION INC,Health Care,Health Care Equipment,0000784199,50,reserve
+ALHC,ALIGNMENT HEALTHCARE INC,Health Care,Health Care Services,0001832466,51,reserve
+STAA,STAAR SURGICAL CO,Health Care,Health Care Equipment,0000718937,52,reserve
+TGTX,TG THERAPEUTICS INC,Health Care,Biotechnology,0001001316,53,reserve
+ANIP,ANI PHARMACEUTICALS INC,Health Care,Pharmaceuticals,0001023024,54,reserve
+LGND,LIGAND PHARMACEUTICALS,Health Care,Biotechnology,0000886163,55,reserve
+SDGR,SCHRODINGER INC,Health Care,Health Care Services,0001490978,56,reserve
+LFST,LIFESTANCE HEALTH GROUP INC,Health Care,Health Care Services,0001845257,57,reserve
+INVA,INNOVIVA INC,Health Care,Pharmaceuticals,0001080014,58,reserve
+VIR,VIR BIOTECHNOLOGY INC,Health Care,Biotechnology,0001706431,59,reserve
+TMDX,TRANSMEDICS GROUP INC,Health Care,Health Care Equipment,0001756262,60,reserve
 ADUS,ADDUS HOMECARE CORP,Health Care,Health Care Services,0001468328,61,reserve
-AZTA,AZENTA INC,Health Care,Life Sciences Tools & Services,0000933974,62,reserve
-CORT,CORCEPT THERAPEUTICS INC,Health Care,Pharmaceuticals,0001088856,63,reserve
-IART,INTEGRA LIFESCIENCES HOLDING,Health Care,Health Care Equipment,0000917520,64,reserve
-CRVL,CORVEL CORP,Health Care,Health Care Services,0000874866,65,reserve
-CLSK,CLEANSPARK INC,Information Technology,Internet Services & Infrastructure,0000827876,1,primary
-RNG,RINGCENTRAL INC-CLASS A,Information Technology,Application Software,0001384905,2,primary
-HLIT,HARMONIC INC,Information Technology,Communications Equipment,0000851310,3,primary
-EXTR,EXTREME NETWORKS INC,Information Technology,Communications Equipment,0001078271,4,primary
-BMI,BADGER METER INC,Information Technology,Electronic Equipment & Instruments,0000009092,5,primary
-PLXS,PLEXUS CORP,Information Technology,Electronic Manufacturing Services,0000785786,6,primary
-EFOR,EVERFORTH INC,Information Technology,IT Consulting & Other Services,0000890564,7,primary
-BLKB,BLACKBAUD INC,Information Technology,Application Software,0001280058,8,primary
-PLUS,EPLUS INC,Information Technology,Technology Distributors,0001022408,9,primary
-PI,IMPINJ INC,Information Technology,Electronic Equipment & Instruments,0001114995,10,primary
-DGII,DIGI INTERNATIONAL INC,Information Technology,Communications Equipment,0000854775,11,primary
-PENG,PENGUIN SOLUTIONS INC,Information Technology,Semiconductors,0001616533,12,primary
-DIOD,DIODES INC,Information Technology,Semiconductors,0000029002,13,primary
-OSIS,OSI SYSTEMS INC,Information Technology,Electronic Equipment & Instruments,0001039065,14,primary
-MIR,MIRION TECHNOLOGIES INC,Information Technology,Electronic Equipment & Instruments,0001809987,15,primary
-ENPH,ENPHASE ENERGY INC,Information Technology,Semiconductor Materials & Equipment,0001463101,16,reserve
-ACMR,ACM RESEARCH INC-CLASS A,Information Technology,Semiconductor Materials & Equipment,0001680062,17,reserve
-KN,KNOWLES CORP,Information Technology,Electronic Components,0001587523,18,reserve
-FIVN,FIVE9 INC,Information Technology,Application Software,0001288847,19,reserve
-NSIT,INSIGHT ENTERPRISES INC,Information Technology,Technology Distributors,0000932696,20,reserve
-VSAT,VIASAT INC,Information Technology,Communications Equipment,0000797721,21,reserve
-MARA,MARA HOLDINGS INC,Information Technology,Internet Services & Infrastructure,0001507605,22,reserve
-CALX,CALIX INC,Information Technology,Application Software,0001406666,23,reserve
-TDC,TERADATA CORP,Information Technology,IT Consulting & Other Services,0000816761,24,reserve
-VECO,VEECO INSTRUMENTS INC,Information Technology,Semiconductor Materials & Equipment,0000103145,25,reserve
-YOU,CLEAR SECURE INC -CLASS A,Information Technology,Application Software,0001856314,26,reserve
-AGYS,AGILYSYS INC,Information Technology,Application Software,0000078749,27,reserve
-DXC,DXC TECHNOLOGY CO,Information Technology,IT Consulting & Other Services,0001688568,28,reserve
-BL,BLACKLINE INC,Information Technology,Application Software,0001666134,29,reserve
-SPSC,SPS COMMERCE INC,Information Technology,Application Software,0001092699,30,reserve
-ACLS,AXCELIS TECHNOLOGIES INC,Information Technology,Semiconductor Materials & Equipment,0001113232,31,reserve
-PDFS,PDF SOLUTIONS INC,Information Technology,Semiconductor Materials & Equipment,0001120914,32,reserve
-EPAM,EPAM SYSTEMS INC,Information Technology,IT Consulting & Other Services,0001352010,33,reserve
-ALRM,ALARM.COM HOLDINGS INC,Information Technology,Application Software,0001459200,34,reserve
-ADEA,ADEIA INC,Information Technology,IT Consulting & Other Services,0001803696,35,reserve
-RAL,RALLIANT CORP,Information Technology,Electronic Equipment & Instruments,0002041385,36,reserve
-ICHR,ICHOR HOLDINGS LTD,Information Technology,Semiconductor Materials & Equipment,0001652535,37,reserve
-ITRI,ITRON INC,Information Technology,Electronic Equipment & Instruments,0000780571,38,reserve
-POWI,POWER INTEGRATIONS INC,Information Technology,Semiconductors,0000833640,39,reserve
-UCTT,ULTRA CLEAN HOLDINGS INC,Information Technology,Semiconductor Materials & Equipment,0001275014,40,reserve
-DBD,DIEBOLD NIXDORF INC,Information Technology,Electronic Equipment & Instruments,0000028823,41,reserve
-BOX,BOX INC - CLASS A,Information Technology,Application Software,0001372612,42,reserve
-VSH,VISHAY INTERTECHNOLOGY INC,Information Technology,Electronic Components,0000103730,43,reserve
-CRSR,CORSAIR GAMING INC,Information Technology,"Technology Hardware, Storage & Peripherals",0001743759,44,reserve
-COHU,COHU INC,Information Technology,Semiconductor Materials & Equipment,0000021535,45,reserve
-BHE,BENCHMARK ELECTRONICS INC,Information Technology,Electronic Manufacturing Services,0000863436,46,reserve
-ROG,ROGERS CORP,Information Technology,Electronic Components,0000084748,47,reserve
-PLAB,PHOTRONICS INC,Information Technology,Semiconductor Materials & Equipment,0000810136,48,reserve
-VYX,NCR VOYIX CORP,Information Technology,IT Consulting & Other Services,0000070866,49,reserve
-ARLO,ARLO TECHNOLOGIES INC,Information Technology,Communications Equipment,0001736946,50,reserve
-CNXN,PC CONNECTION INC,Information Technology,Technology Distributors,0001050377,51,reserve
-ATEN,A10 NETWORKS INC,Information Technology,Systems Software,0001580808,52,reserve
-AOSL,ALPHA & OMEGA SEMICONDUCTOR,Information Technology,Semiconductors,0001387467,53,reserve
-SEDG,SOLAREDGE TECHNOLOGIES INC,Information Technology,Semiconductor Materials & Equipment,0001419612,54,reserve
-CTS,CTS CORP,Information Technology,Electronic Manufacturing Services,0000026058,55,reserve
-LIF,LIFE360 INC,Information Technology,Application Software,0001581760,56,reserve
-QTWO,Q2 HOLDINGS INC,Information Technology,Application Software,0001410384,57,reserve
-NTCT,NETSCOUT SYSTEMS INC,Information Technology,Communications Equipment,0001078075,58,reserve
-ACIW,ACI WORLDWIDE INC,Information Technology,Application Software,0000935036,59,reserve
-KLIC,KULICKE & SOFFA INDUSTRIES,Information Technology,Semiconductor Materials & Equipment,0000056978,60,reserve
-NSSC,NAPCO SECURITY TECHNOLOGIES,Information Technology,Electronic Equipment & Instruments,0000069633,61,reserve
-PRGS,PROGRESS SOFTWARE CORP,Information Technology,Systems Software,0000876167,62,reserve
-NABL,N-ABLE INC,Information Technology,Systems Software,0001834488,63,reserve
-MXL,MAXLINEAR INC,Information Technology,Semiconductors,0001288469,64,reserve
-SCSC,SCANSOURCE INC,Information Technology,Technology Distributors,0000918965,65,reserve
-CXM,SPRINKLR INC-A,Information Technology,Application Software,0001569345,66,reserve
+CRVL,CORVEL CORP,Health Care,Health Care Services,0000874866,62,reserve
+PRGO,PERRIGO CO PLC,Health Care,Pharmaceuticals,0001585364,63,reserve
+VCEL,VERICEL CORP,Health Care,Biotechnology,0000887359,64,reserve
+AMN,AMN HEALTHCARE SERVICES INC,Health Care,Health Care Services,0001142750,65,reserve
+ICUI,ICU MEDICAL INC,Health Care,Health Care Supplies,0000883984,66,reserve
+MMSI,MERIT MEDICAL SYSTEMS INC,Health Care,Health Care Supplies,0000856982,67,reserve
+HRMY,HARMONY BIOSCIENCES HOLDINGS,Health Care,Biotechnology,0001802665,68,reserve
+CORT,CORCEPT THERAPEUTICS INC,Health Care,Pharmaceuticals,0001088856,69,reserve
+TDC,TERADATA CORP,Information Technology,IT Consulting & Other Services,0000816761,1,primary
+PRGS,PROGRESS SOFTWARE CORP,Information Technology,Systems Software,0000876167,2,primary
+LIF,LIFE360 INC,Information Technology,Application Software,0001581760,3,primary
+ROG,ROGERS CORP,Information Technology,Electronic Components,0000084748,4,primary
+CLSK,CLEANSPARK INC,Information Technology,Internet Services & Infrastructure,0000827876,5,primary
+CXM,SPRINKLR INC-A,Information Technology,Application Software,0001569345,6,primary
+SEDG,SOLAREDGE TECHNOLOGIES INC,Information Technology,Semiconductor Materials & Equipment,0001419612,7,primary
+ENPH,ENPHASE ENERGY INC,Information Technology,Semiconductor Materials & Equipment,0001463101,8,primary
+KLIC,KULICKE & SOFFA INDUSTRIES,Information Technology,Semiconductor Materials & Equipment,0000056978,9,primary
+UCTT,ULTRA CLEAN HOLDINGS INC,Information Technology,Semiconductor Materials & Equipment,0001275014,10,primary
+PENG,PENGUIN SOLUTIONS INC,Information Technology,Semiconductors,0001616533,11,primary
+CALX,CALIX INC,Information Technology,Application Software,0001406666,12,primary
+FIVN,FIVE9 INC,Information Technology,Application Software,0001288847,13,primary
+BMI,BADGER METER INC,Information Technology,Electronic Equipment & Instruments,0000009092,14,primary
+NSSC,NAPCO SECURITY TECHNOLOGIES,Information Technology,Electronic Equipment & Instruments,0000069633,15,primary
+RNG,RINGCENTRAL INC-CLASS A,Information Technology,Application Software,0001384905,16,reserve
+DIOD,DIODES INC,Information Technology,Semiconductors,0000029002,17,reserve
+CTS,CTS CORP,Information Technology,Electronic Manufacturing Services,0000026058,18,reserve
+PLXS,PLEXUS CORP,Information Technology,Electronic Manufacturing Services,0000785786,19,reserve
+EFOR,EVERFORTH INC,Information Technology,IT Consulting & Other Services,0000890564,20,reserve
+DXC,DXC TECHNOLOGY CO,Information Technology,IT Consulting & Other Services,0001688568,21,reserve
+RAL,RALLIANT CORP,Information Technology,Electronic Equipment & Instruments,0002041385,22,reserve
+BLKB,BLACKBAUD INC,Information Technology,Application Software,0001280058,23,reserve
+YOU,CLEAR SECURE INC -CLASS A,Information Technology,Application Software,0001856314,24,reserve
+FORM,FORMFACTOR INC,Information Technology,Semiconductor Materials & Equipment,0001039399,25,reserve
+AGYS,AGILYSYS INC,Information Technology,Application Software,0000078749,26,reserve
+DGII,DIGI INTERNATIONAL INC,Information Technology,Communications Equipment,0000854775,27,reserve
+QTWO,Q2 HOLDINGS INC,Information Technology,Application Software,0001410384,28,reserve
+PLUS,EPLUS INC,Information Technology,Technology Distributors,0001022408,29,reserve
+MARA,MARA HOLDINGS INC,Information Technology,Internet Services & Infrastructure,0001507605,30,reserve
+MXL,MAXLINEAR INC,Information Technology,Semiconductors,0001288469,31,reserve
+NSIT,INSIGHT ENTERPRISES INC,Information Technology,Technology Distributors,0000932696,32,reserve
+EXTR,EXTREME NETWORKS INC,Information Technology,Communications Equipment,0001078271,33,reserve
+BL,BLACKLINE INC,Information Technology,Application Software,0001666134,34,reserve
+OSIS,OSI SYSTEMS INC,Information Technology,Electronic Equipment & Instruments,0001039065,35,reserve
+ATEN,A10 NETWORKS INC,Information Technology,Systems Software,0001580808,36,reserve
+POWI,POWER INTEGRATIONS INC,Information Technology,Semiconductors,0000833640,37,reserve
+ACIW,ACI WORLDWIDE INC,Information Technology,Application Software,0000935036,38,reserve
+ACMR,ACM RESEARCH INC-CLASS A,Information Technology,Semiconductor Materials & Equipment,0001680062,39,reserve
+SPSC,SPS COMMERCE INC,Information Technology,Application Software,0001092699,40,reserve
+EPAM,EPAM SYSTEMS INC,Information Technology,IT Consulting & Other Services,0001352010,41,reserve
+PLAB,PHOTRONICS INC,Information Technology,Semiconductor Materials & Equipment,0000810136,42,reserve
+ALRM,ALARM.COM HOLDINGS INC,Information Technology,Application Software,0001459200,43,reserve
+ADEA,ADEIA INC,Information Technology,IT Consulting & Other Services,0001803696,44,reserve
+SCSC,SCANSOURCE INC,Information Technology,Technology Distributors,0000918965,45,reserve
+HLIT,HARMONIC INC,Information Technology,Communications Equipment,0000851310,46,reserve
+ICHR,ICHOR HOLDINGS LTD,Information Technology,Semiconductor Materials & Equipment,0001652535,47,reserve
+CNXN,PC CONNECTION INC,Information Technology,Technology Distributors,0001050377,48,reserve
+NABL,N-ABLE INC,Information Technology,Systems Software,0001834488,49,reserve
+NTCT,NETSCOUT SYSTEMS INC,Information Technology,Communications Equipment,0001078075,50,reserve
+QRVO,QORVO INC,Information Technology,Semiconductors,0001604778,51,reserve
+DBD,DIEBOLD NIXDORF INC,Information Technology,Electronic Equipment & Instruments,0000028823,52,reserve
+PDFS,PDF SOLUTIONS INC,Information Technology,Semiconductor Materials & Equipment,0001120914,53,reserve
+VSAT,VIASAT INC,Information Technology,Communications Equipment,0000797721,54,reserve
+VSH,VISHAY INTERTECHNOLOGY INC,Information Technology,Electronic Components,0000103730,55,reserve
+CRSR,CORSAIR GAMING INC,Information Technology,"Technology Hardware, Storage & Peripherals",0001743759,56,reserve
+VECO,VEECO INSTRUMENTS INC,Information Technology,Semiconductor Materials & Equipment,0000103145,57,reserve
+BHE,BENCHMARK ELECTRONICS INC,Information Technology,Electronic Manufacturing Services,0000863436,58,reserve
+KN,KNOWLES CORP,Information Technology,Electronic Components,0001587523,59,reserve
+PI,IMPINJ INC,Information Technology,Electronic Equipment & Instruments,0001114995,60,reserve
+AOSL,ALPHA & OMEGA SEMICONDUCTOR,Information Technology,Semiconductors,0001387467,61,reserve
+RAMP,LIVERAMP HOLDINGS INC,Information Technology,Application Software,0000733269,62,reserve
+ARLO,ARLO TECHNOLOGIES INC,Information Technology,Communications Equipment,0001736946,63,reserve
+ITRI,ITRON INC,Information Technology,Electronic Equipment & Instruments,0000780571,64,reserve
+COHU,COHU INC,Information Technology,Semiconductor Materials & Equipment,0000021535,65,reserve
+BOX,BOX INC - CLASS A,Information Technology,Application Software,0001372612,66,reserve
+MIR,MIRION TECHNOLOGIES INC,Information Technology,Electronic Equipment & Instruments,0001809987,67,reserve
+ACLS,AXCELIS TECHNOLOGIES INC,Information Technology,Semiconductor Materials & Equipment,0001113232,68,reserve
+VYX,NCR VOYIX CORP,Information Technology,IT Consulting & Other Services,0000070866,69,reserve
