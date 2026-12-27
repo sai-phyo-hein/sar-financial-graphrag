@@ -173,7 +173,7 @@ def cap_text(text, limit):
 def build_sar_texts(filing_chain, company_metadata):
     """Situation/Action text over the 4 consecutive quarters before T, oldest-first
     (T-4 ... T-1), each block tagged with its fiscal (year, quarter). MAX_CONTEXT_CHARS caps each
-    FILING (as for historical cases, which have one), so the newest quarters are never cut off.
+    FILING, so the newest quarters are never cut off.
 
     revenue_prev = N (T-8), revenue_n = S (T-4), revenue_next = T.
     """

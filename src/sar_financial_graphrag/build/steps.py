@@ -25,9 +25,7 @@ from ..sec.filings import form_of, get_company_metadata, get_historical_windows,
 from ..sec.statements import (
     build_sar_texts,
     clean_statement_text,
-    comparable_revenues,
     drift_adjusted_sign,
-    extract_mda_text,
     income_statement_df,
 )
 from ..state import STATE
@@ -137,33 +135,47 @@ def _attach_result_statements(ticker, situation_date, result_filing_obj, result_
                 break
 
 
-def _populate_target(ticker, cmeta, tg, log):
-    """One scored target: SAR text, triples, chunks, the current case and its case-store entry."""
-    chain = tg["chain"]
+def _extract_case(ticker, cmeta, chain, require_label=False):
+    """One case from its filing chain: SAR text over T-4..T-1, triples and chunks. Targets and past
+    cases go through here alike, so both sides of a comparison rest on the same kind of evidence.
+    ``require_label``: return None, before any model call, when the outcome can't be computed."""
     sar = build_sar_texts(chain, cmeta)
+    actual = drift_adjusted_sign(sar["revenue_prev"], sar["revenue_n"], sar["revenue_next"])
+    if require_label and actual is None:
+        return None
     situation_date = as_date(chain["context_filings"][0].filing_date)   # T-1
     result_known = as_date(chain["target"].filing_date)
     sd = situation_date.isoformat()
     sit_tr = extract_triples(sar["situation_text"], "situation", cmeta, situation_date, cache_key=case_key(ticker, sd, "situation_triples"))
     act_tr = extract_triples(sar["action_text"], "action", cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
-    case_text = build_case_text(sit_tr, act_tr)
     add_chunks_for_case(ticker, situation_date, result_known, sar["situation_text"], cache_key=case_key(ticker, sd, "sit"))
     add_chunks_for_case(ticker, situation_date, result_known, sar["action_text"], cache_key=case_key(ticker, sd, "act"))
-    actual = drift_adjusted_sign(sar["revenue_prev"], sar["revenue_n"], sar["revenue_next"])
+    return {"ticker": ticker, "case_text": build_case_text(sit_tr, act_tr), "sit_tr": sit_tr, "act_tr": act_tr,
+            "situation_date": situation_date, "result_known_date": result_known, "actual": actual, "sar_data": sar,
+            "target_label": chain["target_label"]}
+
+
+def _store_case(case, chain):
+    """Put an extracted case in the case store, with the statements that resolved it."""
+    ticker, sd = case["ticker"], case["situation_date"]
+    add_case(ticker, case["case_text"], case["sit_tr"] + case["act_tr"], case["actual"], sd, case["result_known_date"])
+    _attach_result_statements(ticker, sd, chain["target"].obj(), result_form=form_of(chain["target"]),
+                              situation_form=form_of(chain["context_filings"][0]), target_label=chain["target_label"])
+
+
+def _populate_target(ticker, cmeta, tg, log):
+    """One scored target: its case, registered as a current case. It is stored after the historical ones."""
+    case = _extract_case(ticker, cmeta, tg["chain"])
     with STATE.current_cases_lock:
-        STATE.current_cases[target_key(ticker, situation_date)] = {
-            "ticker": ticker, "case_text": case_text, "sit_tr": sit_tr, "act_tr": act_tr,
-            "situation_date": situation_date, "result_known_date": result_known,
-            "actual": actual, "sar_data": sar, "target_label": tg["target_label"],
-        }
-    log.append(f"    {ticker} @ {situation_date}: actual={actual}")
-    return situation_date, result_known, case_text, sit_tr + act_tr, actual, chain
+        STATE.current_cases[target_key(ticker, case["situation_date"])] = case
+    log.append(f"    {ticker} @ {case['situation_date']}: actual={case['actual']}")
+    return case
 
 
 def populate_one_ticker(p):
     """fetch -> SAR text -> pronouns -> chunk -> extract -> embed -> store, for each of the firm's
-    target cases and up to N_HISTORICAL_WINDOWS same-quarter historical cases before the earliest
-    target (later targets can use earlier, resolved targets as own-history precedents). Returns a log string."""
+    target cases and up to N_HISTORICAL_WINDOWS resolved historical cases before the earliest target, each
+    built from four quarters like a target (later targets can use earlier, resolved targets as own-history precedents). Returns a log string."""
     ticker = p["ticker"]
     if p.get("error"):
         return f"===== {ticker}: SKIPPED (plan failed: {p['error']}) ====="
@@ -179,33 +191,21 @@ def populate_one_ticker(p):
                 log.append(f"    {ticker}: target {tg['target_label']} failed ({type(e).__name__}: {e}) -- skipping it")
         if not done:
             raise RuntimeError("no target could be populated")
-        boundary = min(r[0] for _, r in done)
+        boundary = min(case["situation_date"] for _, case in done)
 
-        for (f_prev2, f_n, f_next), h_label in get_historical_windows(ticker, boundary, cfg.N_HISTORICAL_WINDOWS, fye,
-                                                                      with_labels=True):
+        for chain in get_historical_windows(ticker, boundary, cfg.N_HISTORICAL_WINDOWS, fye):
             try:
-                h_actual = drift_adjusted_sign(*comparable_revenues(f_prev2.obj(), f_n.obj(), f_next.obj()))
-                if h_actual is None:
+                case = _extract_case(ticker, cmeta, chain, require_label=True)
+                if case is None:
+                    log.append(f"    {ticker}: historical window {chain['target_label']} has no label -- skipping it")
                     continue
-                h_sit = clean_statement_text(income_statement_df(f_n.obj()))
-                h_act = extract_mda_text(f_n.obj())
-                h_fd, h_known = as_date(f_n.filing_date), as_date(f_next.filing_date)
-                hsd = h_fd.isoformat()
-                h_sit_tr = extract_triples(h_sit[:cfg.MAX_CONTEXT_CHARS], "situation", cmeta, h_fd, cache_key=case_key(ticker, hsd, "situation_triples"))
-                h_act_tr = extract_triples(h_act[:cfg.MAX_CONTEXT_CHARS], "action", cmeta, h_fd, cache_key=case_key(ticker, hsd, "action_triples"))
-                add_chunks_for_case(ticker, h_fd, h_known, h_sit, cache_key=case_key(ticker, hsd, "sit"))
-                add_chunks_for_case(ticker, h_fd, h_known, h_act, cache_key=case_key(ticker, hsd, "act"))
-                add_case(ticker, build_case_text(h_sit_tr, h_act_tr), h_sit_tr + h_act_tr, h_actual, h_fd, h_known)
-                _attach_result_statements(ticker, h_fd, f_next.obj(), result_form=form_of(f_next),
-                                          situation_form=form_of(f_n), target_label=h_label)
-                log.append(f"    {ticker}: historical case added ({h_fd} -> {h_actual})")
+                _store_case(case, chain)
+                log.append(f"    {ticker}: historical case added ({case['situation_date']} -> {case['actual']})")
             except Exception as e:
                 log.append(f"    {ticker}: a historical window failed ({e}) -- skipping it")
 
-        for tg, (situation_date, result_known, case_text, triples, actual, chain) in done:
-            add_case(ticker, case_text, triples, actual, situation_date, result_known)
-            _attach_result_statements(ticker, situation_date, chain["target"].obj(), result_form=form_of(chain["target"]),
-                                      situation_form=form_of(chain["context_filings"][0]), target_label=tg["target_label"])
+        for tg, case in done:
+            _store_case(case, tg["chain"])
     except Exception as e:
         log.append(f"    {ticker}: SKIPPED during populate -- {type(e).__name__}: {e}")
     return "\n".join(log)

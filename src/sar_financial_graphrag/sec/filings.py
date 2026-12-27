@@ -187,23 +187,29 @@ def get_quarterly_filing_chain(ticker, company_metadata, rng=None, min_result_fi
     S = T-4 and N = T-8. Raises if no target has all its required quarters."""
     return get_target_chains(ticker, company_metadata, 1, rng=rng, min_result_filing_date=min_result_filing_date)[0]
 
-def get_historical_windows(ticker, boundary_date, n_windows, fye, with_labels=False):
-    """SAME-QUARTER windows strictly before boundary_date as (f_prev2, f_prev, f_res):
-    slots (y-2,q), (y-1,q), (y,q), all FILED before boundary_date. The precedent label is
-    drift_adjusted_sign(rev(prev2), rev(prev), rev(res)) -- the identical definition used for
-    the target -- and its situation text comes from f_prev. Oldest-first."""
+def get_historical_windows(ticker, boundary_date, n_windows, fye):
+    """Resolved past cases as filing chains, the same shape a target has (``chain_for_target``): the
+    four quarters before the result as context, S = T-4 and N = T-8 for the label. The most recent
+    ``n_windows`` whose filings are all FILED before boundary_date, oldest first. A window is left out
+    when a filing is missing, or when an earlier quarter was filed after T-1 or T-1 after the result:
+    its situation date would then not be the day its evidence was public."""
     filings = company(ticker).get_filings(form=["10-Q", "10-K"], amendments=False).latest(40)
     labeled = label_and_dedup_filings(filings, fye)
     before = {k: f for k, f in labeled.items() if as_date(f.filing_date) < boundary_date}
     windows = []
-    for (y, q) in sorted(before.keys(), reverse = True):
+    for label in sorted(before, reverse=True):
         if len(windows) >= n_windows:
             break
-        k1, k2 = (y-1, q), (y-2, q)
-        if k1 in before and k2 in before:
-            windows.append(((before[k2], before[k1], before[(y, q)]), (y, q)))
-    windows = list(reversed(windows))
-    return windows if with_labels else [w for w, _ in windows]
+        try:
+            chain = chain_for_target(before, label)
+        except ValueError:
+            continue
+        t1, *earlier = [as_date(f.filing_date) for f in chain["context_filings"]]
+        if all(d <= t1 for d in earlier) and t1 < as_date(chain["target"].filing_date):
+            windows.append(chain)
+        else:
+            log_only(f"    {ticker}: historical window {label} skipped (filed out of order)")
+    return windows[::-1]
 
 def form_of(f):
     try:

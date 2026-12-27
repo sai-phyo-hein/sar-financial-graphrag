@@ -247,6 +247,8 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
     income-statement facts, their YoY and every result fact were missing from the graph (the pilot log shows
     `result facts added: 0; 0 with YoY`).
   - *Case window:* the 12,000-character cap applied to T-4..T-1 joined oldest first, so T-1 was cut. It is now per filing.
+  - *Past cases:* they are built from the four quarters before their result, exactly like targets. They used to have one
+    filing, from a year before the result.
   - *Label:* revenue is the filing's own period, never cost of revenue or a segment, and the same concept and period
     length across N, S and T. Fiscal quarters are right for 52/53-week filers and leap-day year ends; amendments are ignored.
   - *Grounding:* figures and precedents are checked against tool output instead of the agent's notes, and a decision that
