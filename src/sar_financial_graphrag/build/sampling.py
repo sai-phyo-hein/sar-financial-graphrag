@@ -2,13 +2,18 @@
 
 Confirmatory rule: sector-stratified cohorts of small-cap firms -- N_COHORTS sectors, FIRMS_PER_COHORT
 firms drawn at random within each sector -- with TARGETS_PER_FIRM scored target quarters per firm
-drawn at random among post-cutoff quarters, so target dates are scattered in calendar time. A firm
-whose filings can't supply the full number of targets is replaced by the next random draw from its
-sector, and the replacement is logged.
+drawn at random among post-cutoff quarters, so target dates are scattered in calendar time.
 
-The universe is a CSV the user provides (``COHORT_UNIVERSE``): a ``ticker`` column and, ideally, a
-``sector`` column. Without one the sector is EDGAR's industry (SIC) description, which costs one
-metadata call per candidate. Which firms count as small-cap is decided by that list.
+Two files under ``data/``:
+
+* ``sp600_universe.csv`` -- the S&P SmallCap 600 universe (ticker, GICS sector, ...). Which firms count
+  as small-cap is decided by that list.
+* ``study_firms.csv`` -- the firms the study actually runs on, drawn once from the universe by
+  ``draw_study_firms`` (``sar-graphrag draw-study-firms``) and kept under version control so every run
+  uses the same draw. Per sector: ``primary`` rows (draw_rank 1..FIRMS_PER_COHORT) and ``reserve`` rows
+  after them, in random order. ``plan`` walks each sector in draw_rank order, so a primary firm whose
+  filings can't supply TARGETS_PER_FIRM targets is replaced by the next reserve, and the replacement
+  is logged in ``sampling.json``.
 """
 from __future__ import annotations
 
@@ -17,76 +22,16 @@ from collections import Counter, defaultdict
 
 from .. import config as cfg
 from ..runtime import say, warn
-from ..utils import rng as _default_rng
+
+STUDY_COLUMNS = ("ticker", "company", "sector", "sub_industry", "cik", "draw_rank", "status")
 
 
-def load_universe(path):
-    """CSV -> [(ticker, sector or None)], tickers upper-cased, duplicates dropped."""
-    out, seen = [], set()
+def _read_rows(path):
     with open(path, newline="") as f:
         rows = list(csv.DictReader(f))
     if not rows:
-        raise ValueError(f"{path}: empty universe")
-    cols = {c.lower().strip(): c for c in rows[0]}
-    tcol = cols.get("ticker") or cols.get("symbol")
-    if tcol is None:
-        raise ValueError(f"{path}: needs a 'ticker' column (found {list(rows[0])})")
-    scol = cols.get("sector") or cols.get("industry")
-    for r in rows:
-        t = (r.get(tcol) or "").strip().upper()
-        if t and t not in seen:
-            seen.add(t)
-            out.append((t, (r.get(scol) or "").strip() or None if scol else None))
-    return out
-
-
-def fill_sectors(universe, lookup=None):
-    """Sectors missing from the CSV come from EDGAR's industry description."""
-    if all(s for _, s in universe):
-        return universe
-    if lookup is None:
-        from ..sec.filings import get_company_metadata
-
-        def lookup(t):
-            return get_company_metadata(t).get("industry")
-    out = []
-    for t, s in universe:
-        if not s:
-            try:
-                s = lookup(t)
-            except Exception as e:
-                warn(f"[sampling] {t}: no sector ({e}) -- left out of the draw")
-        if s:
-            out.append((t, s))
-    return out
-
-
-def draw_cohorts(universe, n_cohorts=None, per_cohort=None, sectors=None, rng=None):
-    """{sector: [candidate tickers in random order]} for the chosen sectors. Sectors are the fixed
-    list ``sectors`` if given, else drawn at random among sectors with at least ``per_cohort`` firms.
-    The whole shuffled list is returned so failed firms can be replaced by the next draw."""
-    n_cohorts = cfg.N_COHORTS if n_cohorts is None else n_cohorts
-    per_cohort = cfg.FIRMS_PER_COHORT if per_cohort is None else per_cohort
-    rng = rng or _default_rng()
-    by_sector = defaultdict(list)
-    for t, s in universe:
-        by_sector[s].append(t)
-    if sectors:
-        missing = [s for s in sectors if s not in by_sector]
-        if missing:
-            raise ValueError(f"COHORT_SECTORS not in the universe: {missing}")
-        chosen = list(sectors)
-    else:
-        eligible = sorted(s for s, ts in by_sector.items() if len(ts) >= per_cohort)
-        if len(eligible) < n_cohorts:
-            raise ValueError(f"only {len(eligible)} sector(s) have >= {per_cohort} firms; need {n_cohorts}")
-        chosen = sorted(rng.sample(eligible, n_cohorts))
-    out = {}
-    for s in chosen:
-        ts = sorted(by_sector[s])
-        rng.shuffle(ts)
-        out[s] = ts
-    return out
+        raise ValueError(f"{path}: empty file")
+    return rows
 
 
 def plan_cohorts(cohorts, plan_fn, per_cohort=None, n_targets=None):
@@ -118,3 +63,66 @@ def plan_cohorts(cohorts, plan_fn, per_cohort=None, n_targets=None):
     say(f"[sampling] {len(plans)} firm(s) in {len(cohorts)} cohort(s); {len(report['replaced'])} replaced; "
         f"targets by calendar quarter of result filing: {report['calendar_quarters']}")
     return plans, cohort_of, report
+
+
+def draw_study_firms(universe_path, sectors, per_cohort=None, seed=None, include_removed=False):
+    """Draw the study firm list from the universe CSV: every firm of each chosen sector, shuffled with
+    ``seed``; the first ``per_cohort`` are ``primary``, the rest ``reserve``. Firms the universe marks
+    as removed from the index (``removed_from_index`` non-empty) are left out unless ``include_removed``,
+    since a firm acquired or delisted mid-window rarely has its full set of target quarters."""
+    import random
+    per_cohort = cfg.FIRMS_PER_COHORT if per_cohort is None else per_cohort
+    rng = random.Random(cfg.RANDOM_SEED if seed is None else seed)
+    rows = _read_rows(universe_path)
+    by_sector, seen = defaultdict(list), set()
+    for r in rows:
+        t = (r.get("ticker") or r.get("symbol") or "").strip().upper()
+        if not t or t in seen:
+            continue
+        if not include_removed and (r.get("removed_from_index") or "").strip():
+            continue
+        seen.add(t)
+        by_sector[(r.get("sector") or "").strip()].append({**r, "ticker": t})
+    missing = [s for s in sectors if s not in by_sector]
+    if missing:
+        raise ValueError(f"sectors not in {universe_path}: {missing}")
+    out = []
+    for s in sectors:
+        firms = sorted(by_sector[s], key=lambda r: r["ticker"])
+        if len(firms) < per_cohort:
+            raise ValueError(f"sector '{s}' has {len(firms)} firm(s); need {per_cohort}")
+        rng.shuffle(firms)
+        for i, r in enumerate(firms, 1):
+            out.append({"ticker": r["ticker"], "company": r.get("company", ""), "sector": s,
+                        "sub_industry": r.get("sub_industry", ""), "cik": r.get("cik", ""), "draw_rank": i,
+                        "status": "primary" if i <= per_cohort else "reserve"})
+    return out
+
+
+def write_study_firms(path, rows):
+    import os
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=STUDY_COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    n_primary = sum(r["status"] == "primary" for r in rows)
+    say(f"[sampling] wrote {path}: {n_primary} primary + {len(rows) - n_primary} reserve firm(s) "
+        f"in {len({r['sector'] for r in rows})} sector(s)")
+    return path
+
+
+def load_study_firms(path):
+    """study_firms.csv -> {sector: [tickers in draw_rank order]} (primary first, then reserves),
+    sectors in file order. These are the candidates ``plan_cohorts`` walks."""
+    rows = _read_rows(path)
+    need = {"ticker", "sector", "draw_rank"}
+    if not need <= set(rows[0]):
+        raise ValueError(f"{path}: needs columns {sorted(need)} (found {list(rows[0])})")
+    order = list(dict.fromkeys(r["sector"].strip() for r in rows))
+    out = {s: [] for s in order}
+    for r in sorted(rows, key=lambda r: int(r["draw_rank"])):
+        t = r["ticker"].strip().upper()
+        if t and t not in out[r["sector"].strip()]:
+            out[r["sector"].strip()].append(t)
+    return out

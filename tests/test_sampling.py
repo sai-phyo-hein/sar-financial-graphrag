@@ -4,34 +4,52 @@ from datetime import date, timedelta
 import pytest
 
 from sar_financial_graphrag import config as cfg
-from sar_financial_graphrag.build.sampling import draw_cohorts, fill_sectors, load_universe, plan_cohorts
+from sar_financial_graphrag.build.sampling import draw_study_firms, load_study_firms, plan_cohorts, write_study_firms
 from sar_financial_graphrag.measure.evaluation import evaluate, independence_note, majority_baseline
 from sar_financial_graphrag.sec import filings as F
 
 
-def test_load_universe_and_fill_sectors(tmp_path):
+def _universe_csv(tmp_path):
     p = tmp_path / "u.csv"
-    p.write_text("Symbol,Sector\nabc,Tech\nABC,Tech\nxyz,\n")
-    u = load_universe(str(p))
-    assert u == [("ABC", "Tech"), ("XYZ", None)]
-    assert fill_sectors(u, lookup=lambda t: "Retail") == [("ABC", "Tech"), ("XYZ", "Retail")]
+    lines = ["ticker,sector,company,removed_from_index"]
+    for sec in ("Banks", "Utilities", "Tiny"):
+        for i in range(20 if sec != "Tiny" else 3):
+            lines.append(f"{sec[:2].upper()}{i},{sec},{sec} co {i},{'October 6, 2026' if i == 0 else ''}")
+    p.write_text("\n".join(lines) + "\n")
+    return str(p)
 
 
-def _universe():
-    return [(f"{s[:2].upper()}{i}", s) for s in ("Banks", "Utilities", "Retail", "Tech", "Chemicals", "Tiny")
-            for i in range(20 if s != "Tiny" else 3)]
-
-
-def test_draw_cohorts_is_random_within_sector_and_skips_small_sectors():
-    c = draw_cohorts(_universe(), n_cohorts=5, per_cohort=15, rng=random.Random(1))
-    assert len(c) == 5 and "Tiny" not in c
-    assert all(len(ts) == 20 for ts in c.values())
-    c2 = draw_cohorts(_universe(), n_cohorts=5, per_cohort=15, rng=random.Random(2))
-    assert c["Banks"] != c2["Banks"]                                   # order is a random draw
+def test_draw_study_firms_primary_then_reserves(tmp_path):
+    u = _universe_csv(tmp_path)
+    rows = draw_study_firms(u, ["Banks", "Utilities"], per_cohort=15, seed=1)
+    assert [r["sector"] for r in rows] == ["Banks"] * 19 + ["Utilities"] * 19     # removed firm left out
+    assert "BA0" not in {r["ticker"] for r in rows}
+    banks = [r for r in rows if r["sector"] == "Banks"]
+    assert [r["draw_rank"] for r in banks] == list(range(1, 20))
+    assert [r["status"] for r in banks] == ["primary"] * 15 + ["reserve"] * 4
+    assert [r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=1)] == [r["ticker"] for r in banks]
+    assert [r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=2)] != [r["ticker"] for r in banks]
+    assert "BA0" in {r["ticker"] for r in draw_study_firms(u, ["Banks"], per_cohort=15, seed=1, include_removed=True)}
     with pytest.raises(ValueError):
-        draw_cohorts(_universe(), n_cohorts=6, per_cohort=15, rng=random.Random(1))
-    fixed = draw_cohorts(_universe(), sectors=["Tiny", "Banks"], per_cohort=15, rng=random.Random(1))
-    assert list(fixed) == ["Tiny", "Banks"]
+        draw_study_firms(u, ["Tiny"], per_cohort=15)
+    with pytest.raises(ValueError):
+        draw_study_firms(u, ["Nope"], per_cohort=15)
+    out = write_study_firms(str(tmp_path / "s.csv"), rows)
+    loaded = load_study_firms(out)
+    assert list(loaded) == ["Banks", "Utilities"] and loaded["Banks"] == [r["ticker"] for r in banks]
+
+
+def test_shipped_study_firms_match_the_universe():
+    """data/study_firms.csv: 5 sectors x 15 primary firms, all from data/sp600_universe.csv, and
+    reproducible from it with the default seed."""
+    import csv
+    with open(cfg.STUDY_FIRMS, newline="") as f:
+        rows = list(csv.DictReader(f))
+    primary = [r for r in rows if r["status"] == "primary"]
+    assert len(primary) == cfg.N_COHORTS * cfg.FIRMS_PER_COHORT == 75
+    assert sorted({r["sector"] for r in rows}) == sorted(cfg.STUDY_SECTORS)
+    redraw = draw_study_firms(cfg.COHORT_UNIVERSE, cfg.STUDY_SECTORS, per_cohort=15, seed=cfg.RANDOM_SEED)
+    assert [(r["ticker"], r["status"]) for r in redraw] == [(r["ticker"], r["status"]) for r in rows]
 
 
 def test_plan_cohorts_replaces_firms_without_enough_targets():
@@ -90,7 +108,18 @@ def test_confirmatory_preset(monkeypatch):
     for k in ("SAMPLING", "TARGETS_PER_FIRM", "N_HISTORICAL_WINDOWS", "N_COHORTS", "FIRMS_PER_COHORT"):
         monkeypatch.setattr(cfg, k, getattr(cfg, k))
     cfg.apply_confirmatory()
-    assert (cfg.SAMPLING, cfg.TARGETS_PER_FIRM, cfg.N_HISTORICAL_WINDOWS, cfg.N_COHORTS, cfg.FIRMS_PER_COHORT) == ("cohorts", 4, 4, 5, 15)
+    assert (cfg.SAMPLING, cfg.TARGETS_PER_FIRM, cfg.N_HISTORICAL_WINDOWS, cfg.N_COHORTS, cfg.FIRMS_PER_COHORT) == ("study", 4, 4, 5, 15)
+
+
+def test_pilot_sets_are_opt_in(monkeypatch):
+    for k in ("SAMPLING", "PILOT_TICKERS", "TARGETS_PER_FIRM", "N_HISTORICAL_WINDOWS"):
+        monkeypatch.setattr(cfg, k, getattr(cfg, k))
+    monkeypatch.delenv("TARGETS_PER_FIRM", raising=False)
+    monkeypatch.delenv("N_HISTORICAL_WINDOWS", raising=False)
+    cfg.use_pilot("pilot3")
+    assert (cfg.SAMPLING, cfg.PILOT_TICKERS, cfg.TARGETS_PER_FIRM) == ("pilot", ["PFS", "FHB", "BOH"], 1)
+    cfg.use_pilot("abc, xyz")
+    assert cfg.PILOT_TICKERS == ["ABC", "XYZ"]
 
 
 def test_unclustered_statistics_are_flagged_and_majority_ignores_targets():
@@ -103,3 +132,29 @@ def test_unclustered_statistics_are_flagged_and_majority_ignores_targets():
              {"ticker": "A", "situation_date": date(2025, 1, 1), "result": "yes"},
              {"ticker": "B", "situation_date": date(2025, 1, 1), "result": "yes"}]
     assert majority_baseline(store, targets=[("A", "2025-01-01"), ("B", "2025-01-01")]) == ("no", 1.0)
+
+
+def test_study_run_plans_the_study_firms_with_reserves(tmp_path, monkeypatch):
+    """The default run reads the study list and walks each sector in draw order; a primary firm without
+    enough targets is replaced by the sector's next reserve."""
+    from sar_financial_graphrag.build import steps
+    from sar_financial_graphrag.state import STATE
+    p = tmp_path / "study.csv"
+    p.write_text("ticker,sector,draw_rank,status\nB1,Banks,1,primary\nB2,Banks,2,reserve\nU1,Utilities,1,primary\n")
+    for k, v in (("SAMPLING", "study"), ("STUDY_FIRMS", str(p)), ("FIRMS_PER_COHORT", 1), ("TARGETS_PER_FIRM", 4),
+                 ("OUTPUT_DIR", str(tmp_path / "runs")), ("CACHE_DIR", str(tmp_path / "cache")), ("PILOT_TICKERS", [])):
+        monkeypatch.setattr(cfg, k, v)
+
+    def fake_plan(t):
+        n = 2 if t == "B1" else 4
+        return {"ticker": t, "targets": [{"target_filed": date(2025, 8 + i, 1), "target_label": (2025, i + 1), "rows": []}
+                                         for i in range(n)]}
+
+    monkeypatch.setattr(steps, "plan_ticker", fake_plan)
+    monkeypatch.setattr(steps, "print_plan_table", lambda plans: None)
+    STATE.reset()
+    steps.plan()
+    assert cfg.PILOT_TICKERS == ["B2", "U1"] and STATE.cohorts == {"B2": "Banks", "U1": "Utilities"}
+    monkeypatch.setattr(cfg, "STUDY_FIRMS", str(tmp_path / "missing.csv"))
+    with pytest.raises(FileNotFoundError, match="draw-study-firms"):
+        steps.plan()

@@ -3,7 +3,7 @@
 Every knob from the pilot notebook lives here. Values come from environment variables
 (a local ``.env`` file is loaded automatically) so nothing secret is hard-coded. Modules
 read settings as ``cfg.NAME`` at call time, so the CLI (or a notebook) can override them
-after import, e.g. ``cfg.PILOT_TICKERS = ["PFS", "FHB", "BOH"]``.
+after import, e.g. ``cfg.use_pilot("pilot3")``.
 """
 from __future__ import annotations
 
@@ -74,10 +74,10 @@ EDGAR_IDENTITY = _env("EDGAR_IDENTITY", "")
 # ---- paths --------------------------------------------------------------------------------
 CACHE_DIR = _env("CACHE_DIR", "./concept_cache")
 OUTPUT_DIR = _env("OUTPUT_DIR", "./runs")          # per-run artifacts go to OUTPUT_DIR/RUN_ID
-LADYBUG_DB_PATH = _env("LADYBUG_DB_PATH", "")      # default: OUTPUT_DIR/RUN_ID/case_graph.lbdb
-# Where the agent tools search: "ladybug" = fixed Cypher queries on the LadybugDB file (default),
-# "memory" = the original Python dict walk (kept so the two can be compared on the same cases).
-GRAPH_BACKEND = _env("GRAPH_BACKEND", "ladybug").strip().lower()
+# The graph database the agent tools query. Always a file on disk (LadybugDB is required; there is no
+# in-memory database and no other backend). Default: OUTPUT_DIR/RUN_ID/case_graph.lbdb.
+LADYBUG_DB_PATH = _env("LADYBUG_DB_PATH", "")
+DATA_DIR = _env("DATA_DIR", os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")))
 
 
 def run_dir() -> str:
@@ -90,21 +90,35 @@ def run_dir() -> str:
 VERBOSE = _env_bool("VERBOSE", False)   # True -> per-chunk / per-triple detail on the console
 HEARTBEAT_SECS = _env_int("HEARTBEAT_SECS", 30)
 
-# ---- ticker sets --------------------------------------------------------------------------
+# ---- which firms a run uses ----------------------------------------------------------------
+# "study" (default): the full-study firms in STUDY_FIRMS (data/study_firms.csv), drawn once from the
+#          S&P SmallCap 600 universe (data/sp600_universe.csv) -- N_COHORTS sectors x FIRMS_PER_COHORT
+#          primary firms plus reserves, TARGETS_PER_FIRM targets and N_HISTORICAL_WINDOWS windows per firm.
+# "pilot": a hand-picked ticker set (pilot3 / pilot20 / a comma list). Those were the code check and the
+#          proof of concept for the proposal; they are not study data. Chosen with --tickers or TICKERS.
 TICKER_SETS = {
     # fastest smoke test (graph nearly empty at n=3)
     "pilot3": ["PFS", "FHB", "BOH"],
-    # cross-sector 20: spread across industries so outcomes are not one sector's common factor;
-    # firms still share generic statement metrics (Revenue, Net Income, Total Assets ...).
+    # cross-sector 20 (proof of concept for the proposal)
     "pilot20": ["FHB", "SXT", "WDFC", "MATX", "SCL", "HELE", "CBRL", "SJW", "NPO", "UFPT",
                 "LMAT", "PRGS", "CSGS", "SXI", "AWR", "JJSF", "SWX", "KWR", "SHOO", "MGEE"],
 }
-_tickers_env = _env("TICKERS", "pilot20")
-PILOT_TICKERS = (TICKER_SETS[_tickers_env] if _tickers_env in TICKER_SETS
-                 else [t.strip().upper() for t in _tickers_env.split(",") if t.strip()])
+
+
+def parse_tickers(spec):
+    return TICKER_SETS[spec] if spec in TICKER_SETS else [t.strip().upper() for t in spec.split(",") if t.strip()]
+
+
+_tickers_env = _env("TICKERS", "")
+SAMPLING = _env("SAMPLING", "pilot" if _tickers_env else "study").strip().lower()
+if SAMPLING not in ("study", "pilot"):
+    raise ValueError(f"SAMPLING must be 'study' or 'pilot', not {SAMPLING!r}")
+_STUDY = SAMPLING == "study"
+# The run's tickers. Study runs fill this from the study list during planning.
+PILOT_TICKERS = parse_tickers(_tickers_env or "pilot20") if not _STUDY else []
 
 # ---- experiment knobs ---------------------------------------------------------------------
-N_HISTORICAL_WINDOWS = _env_int("N_HISTORICAL_WINDOWS", 3)   # must be > 0 or there are no precedents
+N_HISTORICAL_WINDOWS = _env_int("N_HISTORICAL_WINDOWS", 4 if _STUDY else 3)   # must be > 0 or there are no precedents
 K_PRECEDENTS = 3
 
 # Conservative cutoff bound for CHAT_MODEL (llama-3.1-8b: Dec 2023). Every target result must be
@@ -126,22 +140,30 @@ def data_freeze_date() -> date:
 
 
 # ---- sampling ---------------------------------------------------------------------------------
-# "pilot":   the hand-picked PILOT_TICKERS, TARGETS_PER_FIRM target(s) each (pipeline exercise).
-# "cohorts": the confirmatory rule -- N_COHORTS sector cohorts of FIRMS_PER_COHORT firms drawn at
-#            random within sector from COHORT_UNIVERSE (a CSV of small-cap firms: ticker[,sector]),
-#            TARGETS_PER_FIRM scored target quarters per firm at random post-cutoff dates.
-SAMPLING = _env("SAMPLING", "pilot").strip().lower()
-COHORT_UNIVERSE = _env("COHORT_UNIVERSE", "")
-COHORT_SECTORS = [x.strip() for x in _env("COHORT_SECTORS", "").split(";") if x.strip()]   # optional fixed list
+STUDY_FIRMS = _env("STUDY_FIRMS", os.path.join(DATA_DIR, "study_firms.csv"))
+COHORT_UNIVERSE = _env("COHORT_UNIVERSE", os.path.join(DATA_DIR, "sp600_universe.csv"))
+# Sectors of the current study_firms.csv draw (PROVISIONAL: redraw with `sar-graphrag draw-study-firms`).
+STUDY_SECTORS = [x.strip() for x in _env("STUDY_SECTORS", "Financials;Industrials;Consumer Discretionary;"
+                                                          "Health Care;Information Technology").split(";") if x.strip()]
 N_COHORTS = _env_int("N_COHORTS", 5)
 FIRMS_PER_COHORT = _env_int("FIRMS_PER_COHORT", 15)
-TARGETS_PER_FIRM = _env_int("TARGETS_PER_FIRM", 1)
+TARGETS_PER_FIRM = _env_int("TARGETS_PER_FIRM", 4 if _STUDY else 1)
+
+
+def use_pilot(spec):
+    """Run on a hand-picked ticker set instead of the study firms (code checks only). Targets and
+    windows drop to the pilot defaults unless set in the environment."""
+    global SAMPLING, PILOT_TICKERS, TARGETS_PER_FIRM, N_HISTORICAL_WINDOWS
+    SAMPLING, PILOT_TICKERS = "pilot", parse_tickers(spec)
+    TARGETS_PER_FIRM = _env_int("TARGETS_PER_FIRM", 1)
+    N_HISTORICAL_WINDOWS = _env_int("N_HISTORICAL_WINDOWS", 3)
 
 
 def apply_confirmatory():
-    """The proposal's confirmatory design: 5 cohorts x 15 firms, 4 targets and 4 historical windows per firm."""
+    """The proposal's confirmatory design on the study firms: 5 cohorts x 15 firms, 4 targets and 4
+    historical windows per firm (the default for study runs; this undoes any pilot override)."""
     global SAMPLING, TARGETS_PER_FIRM, N_HISTORICAL_WINDOWS, N_COHORTS, FIRMS_PER_COHORT
-    SAMPLING, TARGETS_PER_FIRM, N_HISTORICAL_WINDOWS, N_COHORTS, FIRMS_PER_COHORT = "cohorts", 4, 4, 5, 15
+    SAMPLING, TARGETS_PER_FIRM, N_HISTORICAL_WINDOWS, N_COHORTS, FIRMS_PER_COHORT = "study", 4, 4, 5, 15
 
 
 MAX_CONTEXT_CHARS = 12000      # cap per text stream fed to the model

@@ -15,8 +15,7 @@ from .pipeline import run_all
 def _apply_common(args):
     from .runtime import set_verbose
     if getattr(args, "tickers", None):
-        t = args.tickers
-        cfg.PILOT_TICKERS = cfg.TICKER_SETS[t] if t in cfg.TICKER_SETS else [x.strip().upper() for x in t.split(",") if x.strip()]
+        cfg.use_pilot(args.tickers)
     if getattr(args, "run_id", None):
         cfg.RUN_ID = args.run_id
     if getattr(args, "verbose", False):
@@ -29,7 +28,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
-        p.add_argument("--tickers", help="pilot3 | pilot20 | comma list (default: TICKERS env or pilot20)")
+        p.add_argument("--tickers", help="code check only: pilot3 | pilot20 | comma list instead of the study firms "
+                                         "(default: the study firms in STUDY_FIRMS, data/study_firms.csv)")
+        p.add_argument("--study-firms", help="study firm list CSV (default: STUDY_FIRMS, data/study_firms.csv)")
         p.add_argument("--run-id", help="override RUN_ID (artifacts go to OUTPUT_DIR/RUN_ID)")
         p.add_argument("-v", "--verbose", action="store_true", help="enable verbose output")
         return p
@@ -37,19 +38,24 @@ def main(argv=None):
     common(sub.add_parser("plan", help="EDGAR coverage plan only (no LLM calls)"))
     p_build = common(sub.add_parser("build", help="build the system: plan -> populate -> graph + LadybugDB; saves the build"))
     p_build.add_argument("--stop-after", choices=["plan", "populate"])
-    for sp in (p_build,):
-        sp.add_argument("--confirmatory", action="store_true",
-                        help="the proposal's sampling: 5 sector cohorts x 15 firms, 4 targets and 4 historical windows per firm")
-        sp.add_argument("--universe", help="CSV of small-cap firms (ticker[,sector]) to draw cohorts from (COHORT_UNIVERSE)")
+    p_build.add_argument("--confirmatory", action="store_true",
+                         help="force the proposal's design on the study firms: 5 cohorts x 15 firms, 4 targets and "
+                              "4 historical windows per firm (already the default for study runs)")
     p_meas = common(sub.add_parser("measure", help="measure a saved build: extraction check, backtest, evaluation, report"))
     p_meas.add_argument("--verify", action="store_true", help="run the LLM-as-judge extraction check")
     p_meas.add_argument("--fullctx", action="store_true", help="also run the full-context arm (expensive)")
     p_run = common(sub.add_parser("run", help="build then measure in one go"))
     p_run.add_argument("--stop-after", choices=["plan", "populate", "graph", "predict"])
     p_run.add_argument("--confirmatory", action="store_true", help="as for build")
-    p_run.add_argument("--universe", help="as for build")
     p_run.add_argument("--verify", action="store_true", help="run the LLM-as-judge extraction check")
     p_run.add_argument("--fullctx", action="store_true", help="also run the full-context arm (expensive)")
+    p_draw = sub.add_parser("draw-study-firms", help="draw the study firm list (primary + reserve firms per sector) from the universe")
+    p_draw.add_argument("--universe", help="universe CSV (default: COHORT_UNIVERSE, data/sp600_universe.csv)")
+    p_draw.add_argument("--sectors", help="';'-separated sectors (default: STUDY_SECTORS)")
+    p_draw.add_argument("--per-cohort", type=int, help="primary firms per sector (default: FIRMS_PER_COHORT)")
+    p_draw.add_argument("--seed", type=int, help="random seed (default: RANDOM_SEED)")
+    p_draw.add_argument("--include-removed", action="store_true", help="keep firms marked as removed from the index")
+    p_draw.add_argument("--out", help="output CSV (default: STUDY_FIRMS, data/study_firms.csv)")
     p_restore = sub.add_parser("restore-cache", help="pull a previous run's cache tarball from Hugging Face")
     p_restore.add_argument("run_id", help="the run ID whose cache to restore")
     p_lb = sub.add_parser("ladybug-query", help="list the resolved precedent pool for a ticker at T-1 from a LadybugDB file")
@@ -62,8 +68,8 @@ def main(argv=None):
 
     if getattr(args, "confirmatory", False):
         cfg.apply_confirmatory()
-    if getattr(args, "universe", None):
-        cfg.COHORT_UNIVERSE = args.universe
+    if getattr(args, "study_firms", None):
+        cfg.STUDY_FIRMS = args.study_firms
     if getattr(args, "verify", False):
         cfg.RUN_VERIFY = True
     if getattr(args, "fullctx", False):
@@ -76,6 +82,12 @@ def main(argv=None):
         run_measure(run_id=args.run_id)
     elif args.cmd == "run":
         run_all(stop_after=args.stop_after)
+    elif args.cmd == "draw-study-firms":
+        from .build.sampling import draw_study_firms, write_study_firms
+        sectors = [x.strip() for x in args.sectors.split(";") if x.strip()] if args.sectors else cfg.STUDY_SECTORS
+        rows = draw_study_firms(args.universe or cfg.COHORT_UNIVERSE, sectors, per_cohort=args.per_cohort,
+                                seed=args.seed, include_removed=args.include_removed)
+        write_study_firms(args.out or cfg.STUDY_FIRMS, rows)
     elif args.cmd == "restore-cache":
         restore_cache_from_hf(args.run_id)
     elif args.cmd == "ladybug-query":

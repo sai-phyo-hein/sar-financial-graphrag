@@ -10,15 +10,14 @@ be in the store BEFORE any prediction, so cross-ticker retrieval has something t
 from __future__ import annotations
 
 import concurrent.futures as futures
+import os
 import re
 from collections import Counter
 
 from .. import config as cfg
-from ..agents.explore import tool_precedent_metrics
 from ..checkpoint import checkpoint, write_json
 from ..extraction.triples import build_case_text, extract_triples
 from ..graph.case_graph import build_case_graph, project_flat
-from ..graph.flat import point_in_time_view
 from ..graph.quant import augment_cases_with_statement_facts
 from ..runtime import Stage, log_only, say, warn
 from ..sec.filings import form_of, get_company_metadata, get_historical_windows, get_target_chains
@@ -79,19 +78,22 @@ def print_plan_table(plans):
 
 
 def plan(tickers=None):
-    """Pilot: the given / PILOT_TICKERS. SAMPLING=cohorts: sector cohorts drawn from COHORT_UNIVERSE."""
+    """Study run (default): the firms in STUDY_FIRMS, sector by sector in draw order, reserves replacing
+    firms without TARGETS_PER_FIRM usable targets. Pilot (SAMPLING=pilot or ``tickers``): the given /
+    PILOT_TICKERS, as listed."""
     STATE.plans = []
-    if cfg.SAMPLING == "cohorts" and tickers is None:
-        from .sampling import draw_cohorts, fill_sectors, load_universe, plan_cohorts
-        if not cfg.COHORT_UNIVERSE:
-            raise RuntimeError("SAMPLING=cohorts needs COHORT_UNIVERSE (a CSV of small-cap firms: ticker[,sector])")
-        universe = fill_sectors(load_universe(cfg.COHORT_UNIVERSE))
-        cohorts = draw_cohorts(universe, sectors=cfg.COHORT_SECTORS or None)
+    if cfg.SAMPLING == "study" and tickers is None:
+        from .sampling import load_study_firms, plan_cohorts
+        if not os.path.exists(cfg.STUDY_FIRMS):
+            raise FileNotFoundError(f"study firm list {cfg.STUDY_FIRMS} not found: run `sar-graphrag draw-study-firms`, "
+                                    "or use --tickers pilot3|pilot20 for a code check")
+        cohorts = load_study_firms(cfg.STUDY_FIRMS)
         with Stage(f"Planning {len(cohorts)} sector cohort(s) x {cfg.FIRMS_PER_COHORT} firm(s), "
                    f"{cfg.TARGETS_PER_FIRM} target(s) each (EDGAR metadata)"):
             plans, cohort_of, report = plan_cohorts(cohorts, plan_ticker)
         STATE.plans, STATE.cohorts = plans, cohort_of
-        write_json("sampling.json", {**report, "targets_per_firm": cfg.TARGETS_PER_FIRM,
+        write_json("sampling.json", {**report, "study_firms": os.path.abspath(cfg.STUDY_FIRMS),
+                                     "targets_per_firm": cfg.TARGETS_PER_FIRM,
                                      "n_historical_windows": cfg.N_HISTORICAL_WINDOWS,
                                      "result_filed_window": [str(cfg.min_result_filing_date()), str(cfg.data_freeze_date())]})
         cfg.PILOT_TICKERS = [p["ticker"] for p in plans]
@@ -229,8 +231,9 @@ def populate(plans=None):
 
 
 # ---------- build ----------------------------------------------------------------------------
-def build_graph(ladybug=True):
-    """Quantitative layer -> case-centric HIN -> flat projection -> LadybugDB -> saved build.
+def build_graph():
+    """Quantitative layer -> case-centric HIN -> flat projection -> LadybugDB file -> saved build.
+    The LadybugDB file is required: the agent tools query nothing else, so a failed write stops the build.
     The graph's quality report (connectivity, schema) is measurement: ``measure.graph_quality``."""
     from ..graph.ladybug_store import default_db_path, write_run
 
@@ -246,16 +249,13 @@ def build_graph(ladybug=True):
     build_profiles()
     say(f"  case graph: {len(STATE.case_graph['nodes'])} nodes, {len(STATE.case_graph['edges'])} edges; "
         f"flat projection: {len(STATE.unified_graph['nodes'])} nodes, {len(STATE.unified_graph['edges'])} edges")
-    if ladybug:
-        from ..agents.explore_ladybug import close_all
-        close_all()
-        try:
-            write_run(default_db_path(), STATE.case_graph, STATE.unified_graph, STATE.chunk_store, fresh=True)
-        except Exception as e:
-            if cfg.GRAPH_BACKEND == "ladybug":
-                raise RuntimeError(f"[ladybug] writing the graph database failed ({type(e).__name__}: {e}); "
-                                   "set GRAPH_BACKEND=memory to run on the in-memory graph instead") from e
-            warn(f"[ladybug] export failed ({type(e).__name__}: {str(e)[:160]}) -- in-memory graph unaffected")
+    from ..agents.explore_ladybug import close_all
+    close_all()
+    db_path = default_db_path()
+    try:
+        write_run(db_path, STATE.case_graph, STATE.unified_graph, STATE.chunk_store, fresh=True)
+    except Exception as e:
+        raise RuntimeError(f"[ladybug] writing the graph database {db_path} failed ({type(e).__name__}: {e})") from e
     save_build()
     checkpoint("graph")
     pool_diagnostic()
@@ -283,14 +283,17 @@ def pool_diagnostic(n=5):
     say(f"[pool] case store: {n_all} cases = {n_cur} target cases + {n_all-n_cur} historical windows "
         f"({(n_all-n_cur)/max(n_cur,1):.1f} per target; N_HISTORICAL_WINDOWS={cfg.N_HISTORICAL_WINDOWS})")
     say("[pool] cases per ticker: " + ", ".join(f"{t}={k}" for t, k in sorted(Counter(c["ticker"] for c in STATE.case_store).items())))
+    from ..agents.explore_ladybug import LadybugView, tool_precedent_metrics
+    from ..agents.retrieval import ladybug_db
+    from ..graph.ladybug_store import resolved_precedents
+    db = ladybug_db()
     for key, cc in list(STATE.current_cases.items())[:n]:
         tk = cc.get("ticker", key)
-        v = point_in_time_view(STATE.unified_graph, tk, cc["situation_date"])
-        pub = [e for e in v["edges"] if "outcome" in e["properties"]]
-        cases = {(e["properties"]["ticker"], str(e["properties"].get("file_date"))[:10]) for e in pub}
-        own = sum(1 for c in cases if c[0] == tk)
-        say(f"[pool] {tk} @ {cc['situation_date']}: {len(v['edges'])} edges in view, {len(pub)} with public outcome, "
-            f"{len(cases)} resolved cases ({own} own), {len({c[0] for c in cases})} tickers")
+        v = LadybugView(db, tk, cc["situation_date"])
+        cases = resolved_precedents(v.conn, tk, cc["situation_date"])
+        own = sum(1 for c in cases if c["ticker"] == tk)
+        say(f"[pool] {tk} @ {cc['situation_date']}: {v.n_edges()} edges in view, "
+            f"{len(cases)} resolved cases ({own} own), {len({c['ticker'] for c in cases})} tickers")
         say("       " + tool_precedent_metrics(v, contains="Revenue", limit=5).replace("\n", "\n       "))
     if n_all - n_cur < n_cur:
         warn("[pool] fewer historical windows than targets -- get_historical_windows is finding few same-quarter "

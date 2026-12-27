@@ -11,7 +11,7 @@ from sar_financial_graphrag.graph.case_graph import build_case_graph
 from sar_financial_graphrag.state import STATE
 
 
-@pytest.mark.parametrize("cmd", ["plan", "build", "measure", "run", "restore-cache", "ladybug-query"])
+@pytest.mark.parametrize("cmd", ["plan", "build", "measure", "run", "draw-study-firms", "restore-cache", "ladybug-query"])
 def test_every_command_parses(cmd):
     with pytest.raises(SystemExit) as e:
         cli.main([cmd, "--help"])

@@ -27,7 +27,7 @@ class RunState:
         self.current_cases: dict[str, dict] = {}
         self.current_cases_lock = threading.Lock()
         self.sector_by_ticker: dict[str, str | None] = {}
-        self.cohorts: dict[str, str] = {} # ticker -> sector cohort (SAMPLING=cohorts)
+        self.cohorts: dict[str, str] = {} # ticker -> sector cohort (study runs)
         self._registries = None
         self.case_graph: dict | None = None # the case-centric HIN under study
         self.unified_graph: dict | None = None # flat Ticker -> Entity projection for the exploration tools
