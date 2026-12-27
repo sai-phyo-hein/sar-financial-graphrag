@@ -58,6 +58,18 @@ def test_segment_rows_stay_out_of_the_statement_text():
     assert text == "us-gaap_Revenues was 100.0, as of 2025-06-30 (Q2)."
 
 
+@pytest.mark.parametrize("heading, end", [
+    ("ITEM 2 \u2013 MANAGEMENT\u2019S DISCUSSION AND ANALYSIS", "ITEM 3 \u2013 QUANTITATIVE"),
+    ("Item 2. Management\u2019s Discussion and Analysis", "Item three"),
+    ("MANAGEMENT\u2019S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION", "ITEM 3. QUANTITATIVE")])
+def test_a_contents_row_is_never_taken_for_the_mda(heading, end):
+    """In the first trial a bank's MD&A was the contents row with its page number, in every filing."""
+    toc = "Item 2.   Management\u2019s Discussion and Analysis of Financial Condition      50\n  \nItem 3.  Quantitative      90\n"
+    doc = f"{toc}\nPART I\n{heading}\n" + "We merged with a bank. " * 200 + f"\n{end} disclosures\n"
+    got = st.extract_mda_text(NS(doc=NS(text=lambda: doc)))
+    assert got.startswith(heading) and got.count("We merged") == 200
+
+
 def test_mda_is_the_section_and_not_a_mention_of_it():
     title = "Management\u2019s Discussion and Analysis"
     doc = (f"Contents\nItem 2. {title}\nItem 3. Quantitative Disclosures\nSee Item 2. {title} for risks.\nPart I\n"

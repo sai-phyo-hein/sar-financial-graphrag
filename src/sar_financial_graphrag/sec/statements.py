@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from .. import config as cfg
-from ..runtime import log_only
+from ..runtime import log_only, warn
 from ..utils import as_date
 from .filings import accession, read_report, reraise_if_unreachable
 
@@ -105,23 +105,33 @@ def clean_statement_text(df):
             lines.append(f"{concept} was {val}, as of {col}.")
     return "\n".join(lines)
 
-_MDA_END = {"7": r"item\s*7a\.?\s*quantitative|item\s*8\.?\s*financial\s+statements", "2": r"item\s*3\.?\s*quantitative"}
+_SEP = r"[\s.:|\u2010-\u2015-]*"          # "Item 2.", "ITEM 2 \u2013", "Item 2:", table cells
+_MDA_START = re.compile(rf"item\s*([27]){_SEP}management.{{0,2}}s\s+discussion", re.I)
+_MDA_END = {"7": rf"item\s*7a{_SEP}quantitative|item\s*8{_SEP}(?:consolidated\s+)?financial\s+statements",
+            "2": rf"item\s*3{_SEP}quantitative|item\s*4{_SEP}controls"}
+MIN_MDA_CHARS = 1500                     # a table-of-contents row is a line or two; no real section is this short
 
 
 def extract_mda_text(filing_obj, max_chars=8000):
     """The MD&A section. The title also appears in the table of contents and in cross-references (a 10-Q
     often points to "Item 7. Management's Discussion" of the last 10-K), so among the places where it
-    starts a line the one followed by the longest section wins."""
+    starts a line the one followed by the longest section wins. A contents row never beats a real section,
+    even one whose end is not recognised."""
     full = filing_obj.doc.text()
     found = []
-    for m in re.finditer(r"item\s*([27])\.?\s*management.s\s+discussion", full, re.I):
+    for m in _MDA_START.finditer(full):
         end = re.search(_MDA_END[m.group(1)], full[m.end():], re.I)
         stop = m.end() + end.start() if end else len(full)
         heading = not full[full.rfind("\n", 0, m.start()) + 1:m.start()].strip(" \t|#*")
-        found.append((heading, end is not None, stop - m.start(), m.start(), stop))
+        found.append((stop - m.start() >= MIN_MDA_CHARS, heading, end is not None, stop - m.start(), m.start(), stop))
+    if not found or not max(found)[0]:     # no item number at the section itself: its title alone on a line
+        for m in re.finditer(r"^[ \t|#*]*management.{0,2}s\s+discussion\s+and\s+analysis[^\n\d]*$", full, re.I | re.M):
+            end = re.search("|".join(_MDA_END.values()), full[m.end():], re.I)
+            stop = m.end() + end.start() if end else len(full)
+            found.append((stop - m.start() >= MIN_MDA_CHARS, True, end is not None, stop - m.start(), m.start(), stop))
     if not found:
         return full[8000:8000 + max_chars]
-    _, _, _, start, stop = max(found)
+    *_, start, stop = max(found)
     return full[start:stop][:max_chars]
 
 _PERIOD_COLUMN = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\s*\((\w+)\))?$")
@@ -233,7 +243,10 @@ def build_sar_texts(filing_chain, company_metadata):
             reraise_if_unreachable(e)
             log_only(f"    {tag} balance sheet unavailable: {e}")
         situation_parts.append(cap_text(block, cfg.MAX_CONTEXT_CHARS))
-        action_parts.append(f"=== {tag} MD&A ({as_date(f.filing_date)}) ===\n{extract_mda_text(fobj)}")
+        mda = extract_mda_text(fobj)
+        if len(mda) < MIN_MDA_CHARS:
+            warn(f"{company_metadata.get('ticker', '?')} {tag}: only {len(mda)} characters of MD&A found, so this filing gives almost no actions")
+        action_parts.append(f"=== {tag} MD&A ({as_date(f.filing_date)}) ===\n{mda}")
     rev_prev, rev_n, rev_next = comparable_revenues(
         read_report(filing_chain["naive_baseline"]), read_report(filing_chain["yoy_baseline"]), read_report(filing_chain["target"]))
     return {

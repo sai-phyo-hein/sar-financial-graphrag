@@ -292,10 +292,12 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Filings* are chunked, resolved and extracted once each. Cases of one firm share most of their quarters.
   - *Factor profiles* get the same facts on one line per metric.
   - `build` ends with the tokens and cost per step; they are also in `checkpoints/graph/stage_graph.json`.
-- **After the first trial (December 2026).** The grounding check rejected any percentage a tool had not printed. The graph
-  and profile arms are shown year-over-year changes, the text arm only the two figures, so its correctly computed changes
-  were turned into abstentions. A percentage now counts, for every arm, if it is correct arithmetic on shown figures.
-  The evaluation also prints why an arm gave no answer.
+- **After the first trial (December 2026).**
+  - *Grounding check:* a percentage now counts, for every arm, if it is correct arithmetic on shown figures. This rescues few
+    of the text arm's 16 abstentions: most of the rejected answers cited figures that no filing supports, because the 8B model
+    invented year-over-year changes. The evaluation prints why an arm gave no answer.
+  - *MD&A of Atlantic Union (AUB)* was the table-of-contents row in every filing. A contents row can no longer be taken for
+    the section, and the build warns when a filing has under 1,500 characters of MD&A.
 - **Third audit (December 2026): running the build.** Nothing here changes a label or fact, but two things change which
   cases are used:
   - *Targets* are now drawn with one random generator per firm, so a firm's targets are the same in a trial and in the study.
