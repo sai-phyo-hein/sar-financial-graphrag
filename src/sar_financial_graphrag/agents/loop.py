@@ -335,6 +335,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                                       f"({', '.join(prec_tickers)}). Decide yes/no from the majority of the most similar ones, "
                                       "citing their outcomes; abstain only if they split evenly.")
                     continue
+                audit["grounded"] = None
                 notes.append(f"DECISION: abstain -- {reason}")
                 return None, notes, n_calls
             d = parse_decision(f"decide|{verdict}")
@@ -343,9 +344,10 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                     audit["grounded"] = True
                     notes.append(f"DECISION: {d} -- {reason}")
                     return d, notes, n_calls
+                # proposal, "Hallucination Control": a decision that fails the check is an abstention
+                # (unless a later attempt in this run passes)
+                audit["grounded"] = False
                 if force:
-                    # proposal, "Hallucination Control": a decision that fails the check is an abstention
-                    audit["grounded"] = False
                     bad = unsupported_figures(reason, evidence)
                     why = f"figures not in the evidence: {', '.join(bad[:6])}" if bad else "no figure or precedent cited"
                     notes.append(f"DECISION: abstain (wanted {d}; {why}) -- {reason}")

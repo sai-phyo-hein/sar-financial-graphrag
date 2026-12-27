@@ -111,7 +111,7 @@ def checkpoint(stage):
             say(f" snapshot: {len(os.listdir(out))} files, {size_mb:.1f} MB -> {out}")
             if cfg.HF_TOKEN and cfg.HF_REPO_ID:
                 api = HfApi(token=cfg.HF_TOKEN)
-                api.create_repo(repo_id=cfg.HF_REPO_ID, repo_type=cfg.HF_REPO_TYPE, exist_ok=True)
+                api.create_repo(repo_id=cfg.HF_REPO_ID, repo_type=cfg.HF_REPO_TYPE, private=True, exist_ok=True)
                 api.upload_folder(folder_path=out, path_in_repo=f"{cfg.HF_EXPERIMENT_DIR}/{cfg.RUN_ID}",
                                     repo_id=cfg.HF_REPO_ID, repo_type=cfg.HF_REPO_TYPE,
                                     commit_message=f"{cfg.RUN_ID}: checkpoint after {stage}")

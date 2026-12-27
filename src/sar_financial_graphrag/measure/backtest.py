@@ -20,7 +20,7 @@ from ..graph.flat import largest_component_fraction, point_in_time_view
 from ..runtime import USAGE, Stage, log_only, say, warn
 from ..state import STATE
 from ..utils import as_date
-from .evaluation import accuracy_counts, evaluate, independence_note, majority_baseline, print_evaluation, verdict
+from .evaluation import accuracy_counts, evaluate, independence_note, majority_baseline, paired_delta_ci, print_evaluation, verdict
 
 ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
 
@@ -46,10 +46,12 @@ def predict_one_ticker(item):
         except (KeyError, TypeError, NameError, AttributeError, AssertionError, IndexError) as e:
             raise RuntimeError(f"{ticker}/{agent}: programming error in the agent loop -- {type(e).__name__}: {e}") from e
         except Exception as e:
-            warn(f"{ticker}/{agent}: agent failed ({type(e).__name__}: {str(e)[:120]}) -- recorded as unscored")
+            warn(f"{ticker}/{agent}: agent failed ({type(e).__name__}: {str(e)[:120]}) -- counted as an abstention")
             decision, notes, ncalls = None, [f"agent error: {type(e).__name__}: {e}"], 0
+            audit = {**audit, "grounded": None, "error": f"{type(e).__name__}: {str(e)[:200]}"}
         preds[agent] = {"decision": decision, "n_calls": ncalls, "notes": notes,
-                        "leak_rejections": audit.get("leak_rejections", 0), "leaks": audit.get("leaks", [])}
+                        "leak_rejections": audit.get("leak_rejections", 0), "leaks": audit.get("leaks", []),
+                        "grounded": audit.get("grounded"), "error": audit.get("error")}
     fullctx_dec = None
     if cfg.RUN_FULLCTX:
         try:
@@ -71,6 +73,8 @@ def predict_one_ticker(item):
         "calls": {k: preds[k]["n_calls"] for k in preds},
         "leak_rejections": {k: preds[k]["leak_rejections"] for k in preds},
         "leaks": {k: preds[k]["leaks"] for k in preds if preds[k]["leaks"]},
+        "grounded": {k: preds[k]["grounded"] for k in preds},
+        "errors": {k: preds[k]["error"] for k in preds if preds[k]["error"]},
         "notes": {k: preds[k]["notes"] for k in preds},
         "naive_correct": (mc == a) if mc else None,
         "plaintext_correct": (preds["plaintext"]["decision"] == a) if preds["plaintext"]["decision"] else None,
@@ -103,16 +107,15 @@ def predict():
     rows = STATE.rows
     acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "plaintext_correct", "analogical_correct", "simple_correct",
                                                  "sar_correct", "fullctx_correct")}
-    rate = {k: (c / n if n else None) for k, (c, n) in acc.items()}
     STATE.summary = {
         "run_id": cfg.RUN_ID, "n_scored": len([r for r in rows if r.get("actual") is not None]),
         "majority_class": STATE.majority_class, "base_rate": STATE.base_rate, "accuracy": acc,
         # the proposal's ladder: text floor -> analogical (published baseline) -> untyped graph -> SAR graph;
         # only the last step is the hypothesis H
-        "ladder": {"baseline_analogical_vs_plaintext": verdict(rate["analogical_correct"], rate["plaintext_correct"]),
-                   "baseline_untyped_vs_analogical": verdict(rate["simple_correct"], rate["analogical_correct"]),
-                   "baseline_untyped_vs_plaintext": verdict(rate["simple_correct"], rate["plaintext_correct"]),
-                   "H_sar_vs_untyped": verdict(rate["sar_correct"], rate["simple_correct"])},
+        "ladder": {"baseline_analogical_vs_plaintext": verdict(paired_delta_ci(rows, "plaintext", "analogical")),
+                   "baseline_untyped_vs_analogical": verdict(paired_delta_ci(rows, "analogical", "simple_graph")),
+                   "baseline_untyped_vs_plaintext": verdict(paired_delta_ci(rows, "plaintext", "simple_graph")),
+                   "H_sar_vs_untyped": verdict(paired_delta_ci(rows, "simple_graph", "sar_graph"))},
         "n_firms": len({r["ticker"] for r in rows}),
         "independence_note": independence_note(rows),
         "leak_rejections": {a: sum(r.get("leak_rejections", {}).get(a, 0) for r in rows) for a in ARM_NAMES},

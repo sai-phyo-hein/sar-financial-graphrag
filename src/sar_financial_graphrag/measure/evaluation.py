@@ -120,6 +120,13 @@ def independence_note(rows):
             "clustered by firm and are too narrow / too optimistic.")
 
 
+def grounding_rate(rows, arm):
+    """Share of the arm's yes/no decisions whose cited figures and precedent were found in the evidence
+    it retrieved (the rest became abstentions). None if the arm made no decision."""
+    checked = [g for g in ((r.get("grounded") or {}).get(arm) for r in rows) if g is not None]
+    return sum(checked) / len(checked) if checked else None
+
+
 def evaluate(rows):
     n_targets = sum(1 for r in rows if r["actual"] is not None)
     ev = {"abstain_policy": cfg.ABSTAIN_POLICY, "abstain_rate_flag": cfg.ABSTAIN_RATE_FLAG,
@@ -139,6 +146,8 @@ def evaluate(rows):
                            "balanced_accuracy": balanced_accuracy(tp, tn, fp, fn), "mcc": mcc(tp, tn, fp, fn),
                            "pred_yes_rate": (tp2 + fp2) / n2 if n2 else None,
                            "selective_accuracy": (tp2 + tn2) / n2 if n2 else None, "coverage": n2 / max(n_targets, 1),
+                           "grounding_rate": grounding_rate(rows, key),
+                           "agent_errors": sum(1 for r in rows if (r.get("errors") or {}).get(key)),
                            "flagged": n_abs / max(n_targets, 1) > cfg.ABSTAIN_RATE_FLAG}
     # the proposal's ladder: text floor -> analogical -> untyped graph -> SAR graph (only the last is H)
     ev["ladder"]["analogical_vs_plaintext (baseline)"] = paired_delta_ci(rows, "plaintext", "analogical")
@@ -167,14 +176,17 @@ def print_evaluation(ev, majority_class):
         f"|  PRIMARY rule: abstain = incorrect on all N; flag if abstain-rate > {cfg.ABSTAIN_RATE_FLAG:.0%}")
     say("=" * 92)
     say(f"{'arm':10s} {'abst':>5s} {'acc':>7s} {'95% CI':>16s} {'bal.acc':>8s} {'MCC':>7s} | "
-        f"{'coverage':>8s} {'sel.acc':>8s} {'yes-rate':>9s} flag")
+        f"{'coverage':>8s} {'sel.acc':>8s} {'yes-rate':>9s} {'grounded':>9s} flag")
     for lbl, _ in ARMS:
         a = ev["arms"][lbl]
         lo, hi = a["accuracy_ci95"]
         ci = f"[{lo*100:4.0f}%,{hi*100:4.0f}%]" if lo is not None else "      n/a       "
         say(f"{lbl:10s} {a['abstained']:5d} {_f(a['accuracy'], 1):>7s} {ci:>16s} {_f(a['balanced_accuracy'], 1):>8s} "
             f"{_f(a['mcc']):>7s} | {_f(a['coverage'], 1):>8s} {_f(a['selective_accuracy'], 1):>8s} "
-            f"{_f(a['pred_yes_rate'], 1):>9s} {'!' if a['flagged'] else ''}")
+            f"{_f(a['pred_yes_rate'], 1):>9s} {_f(a['grounding_rate'], 1):>9s} {'!' if a['flagged'] else ''}")
+    failed = {lbl: a["agent_errors"] for lbl, a in ev["arms"].items() if a["agent_errors"]}
+    if failed:
+        say(f"WARNING: agent runs that crashed (API or other error) are counted as wrong answers: {failed}. Rerun before reading results.")
     say("-" * 92)
     for name, d in ev["ladder"].items():
         if d is None:
@@ -193,11 +205,19 @@ def print_evaluation(ev, majority_class):
 
 
 def accuracy_counts(rows, key):
-    scored = [r for r in rows if r.get(key) is not None]
-    return sum(r[key] for r in scored), len(scored)
+    """(correct, N) under the primary rule: an abstention is a wrong answer, so N is every scored
+    target. (0, 0) for an arm that was not run at all."""
+    if all(r.get(key) is None for r in rows):
+        return 0, 0
+    return sum(bool(r.get(key)) for r in rows), len(rows)
 
 
-def verdict(hi, lo):
-    if hi is None or lo is None:
+def verdict(d, alpha=0.05):
+    """Reads one ladder step (a ``paired_delta_ci`` result) by the acceptance criterion: supported only
+    if the paired difference is positive AND McNemar p < alpha."""
+    if d is None:
         return "inconclusive (missing predictions)"
-    return "supported (higher)" if hi > lo else ("tie at this n" if hi == lo else "not supported (lower)")
+    tail = f"{d['delta']*100:+.1f} pts, McNemar p={d['mcnemar_p']:.3f}, n={d['n_paired']}"
+    if d["mcnemar_p"] < alpha:
+        return f"{'supported' if d['delta'] > 0 else 'reversed'} ({tail})"
+    return f"not significant ({tail})"

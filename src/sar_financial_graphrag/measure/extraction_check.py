@@ -1,7 +1,8 @@
 """Graph verification (proposal objective O2): sampled LLM-as-judge correctness and coverage with Wilson CIs.
 
 A LARGER judge model (JUDGE_MODEL) scores a stratified sample. Correctness is sampled over
-triples; coverage over chunks (what is missing can't be seen from the triples that exist).
+LLM-extracted triples (statement facts are deterministic and not judged), each against the filing text it
+was extracted from; coverage over chunks (what is missing can't be seen from the triples that exist).
 A report, never a gate: low-quality cases are disclosed, not dropped.
 """
 from __future__ import annotations
@@ -9,9 +10,12 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
+from .. import config as cfg
+from ..cache import cache_get, case_key
 from ..llm import or_judge
 from ..runtime import Stage, log_only, say
 from ..state import STATE
+from ..utils import as_date
 from ..utils import rng as _default_rng
 from .evaluation import wilson
 
@@ -29,7 +33,22 @@ COVERAGE_SYS = (
 HUMAN_JUDGE_VALIDATION: list[tuple[bool, bool]] = []
 
 
-def sample_for_verification(cases, chunk_store, ticker_frac=0.10, ticker_floor=3, triple_target=300,
+JUDGE_MAX_TOKENS = 2048       # a reasoning judge spends tokens before its one-word answer
+JUDGE_SOURCE_CHARS = 16000
+
+
+def source_chunks(case, role):
+    """{chunk_id: text} the extractor was shown for this case and role (from the extraction cache)."""
+    key = case_key(case["ticker"], as_date(case["situation_date"]).isoformat(), f"{role}_triples")
+    return {c["chunk_id"]: c["content"] for c in cache_get(f"{key}_chunks") or []}
+
+
+def is_extracted(triple):
+    p = triple.get("properties", {})
+    return p.get("source") != "statement" and p.get("role") != "result"
+
+
+def sample_for_verification(cases, ticker_frac=0.10, ticker_floor=3, triple_target=300,
                             chunks_per_ticker=2, rng=None):
     rng = rng or _default_rng()
     by_ticker = defaultdict(list)
@@ -42,7 +61,8 @@ def sample_for_verification(cases, chunk_store, ticker_frac=0.10, ticker_floor=3
     for tk in sampled_tickers:
         for c in by_ticker[tk]:
             for tr in c["triples"]:
-                per_ticker[tk].append((tk, c, tr))
+                if is_extracted(tr):
+                    per_ticker[tk].append((tk, c, tr))
         rng.shuffle(per_ticker[tk])
     sampled_triples = []
     while len(sampled_triples) < triple_target and any(per_ticker.values()):
@@ -51,27 +71,27 @@ def sample_for_verification(cases, chunk_store, ticker_frac=0.10, ticker_floor=3
                 sampled_triples.append(per_ticker[tk].pop())
                 if len(sampled_triples) >= triple_target:
                     break
-    chunks_by_ticker = defaultdict(list)
-    for ch in chunk_store:
-        chunks_by_ticker[ch["ticker"]].append(ch)
     sampled_chunks = []
     for tk in sampled_tickers:
-        pool = chunks_by_ticker.get(tk, [])
+        pool = [(tk, c, role, text) for c in by_ticker[tk] for role in ("situation", "action")
+                for text in source_chunks(c, role).values()]
         sampled_chunks.extend(rng.sample(pool, min(chunks_per_ticker, len(pool))))
     return sampled_triples, sampled_chunks, sampled_tickers
 
 
 def judge_correctness(triple, source_text):
+    """True / False, or None when the judge gave no usable verdict (never counted as unsupported)."""
     body = f"{triple['subject']['name']} --{triple['predicate']}--> {triple['object']['name']} (properties: {triple.get('properties', {})})"
-    resp = or_judge(CORRECTNESS_SYS, f"SOURCE TEXT:\n{source_text[:2500]}\n\nTRIPLE:\n{body}\n\nSUPPORTED or UNSUPPORTED?",
-                    category="judge_correct", max_tokens=8)
-    return "SUPPORTED" in resp.upper() and "UNSUPPORTED" not in resp.upper()
+    resp = or_judge(CORRECTNESS_SYS, f"SOURCE TEXT:\n{source_text[:JUDGE_SOURCE_CHARS]}\n\nTRIPLE:\n{body}\n\nSUPPORTED or UNSUPPORTED?",
+                    category="judge_correct", max_tokens=JUDGE_MAX_TOKENS)
+    m = re.search(r"\b(UNSUPPORTED|SUPPORTED)\b", resp.upper())
+    return None if m is None else m.group(1) == "SUPPORTED"
 
 
 def judge_coverage(triples, source_text):
     lines = "\n".join(f"- {t['subject']['name']} {t['predicate']} {t['object']['name']}" for t in triples)
-    resp = or_judge(COVERAGE_SYS, f"SOURCE TEXT:\n{source_text[:2500]}\n\nEXTRACTED TRIPLES:\n{lines}\n\nCAPTURED|m|OF|n ?",
-                    category="judge_cover", max_tokens=400)
+    resp = or_judge(COVERAGE_SYS, f"SOURCE TEXT:\n{source_text[:JUDGE_SOURCE_CHARS]}\n\nEXTRACTED TRIPLES:\n{lines}\n\nCAPTURED|m|OF|n ?",
+                    category="judge_cover", max_tokens=JUDGE_MAX_TOKENS)
     m = re.search(r"CAPTURED\|(\d+)\|OF\|(\d+)", resp.upper())
     if not m:
         return None
@@ -80,18 +100,28 @@ def judge_coverage(triples, source_text):
 
 
 def verify_graph(cases, rng=None):
-    sampled_triples, sampled_chunks, sampled_tickers = sample_for_verification(cases, STATE.chunk_store, rng=rng)
+    sampled_triples, sampled_chunks, sampled_tickers = sample_for_verification(cases, rng=rng)
     say(f"[verify] sampled {len(sampled_tickers)} ticker(s), {len(sampled_triples)} triple(s) for correctness, "
         f"{len(sampled_chunks)} chunk(s) for coverage")
     per_ticker = defaultdict(lambda: [0, 0])
-    n_ok = 0
+    n_ok = n_no_source = n_no_verdict = 0
     with Stage("Judging triple correctness", total=len(sampled_triples), every=10) as st:
         for tk, case, tr in sampled_triples:
+            # the chunk this triple came from; case_text would be circular, it is the triples themselves
+            p = tr.get("properties", {})
+            source = source_chunks(case, p.get("role") or "situation").get(p.get("chunk_id"))
+            if not source:
+                n_no_source += 1
+                st.step(f"{tk} (source text not in cache)")
+                continue
             try:
-                ok = judge_correctness(tr, case.get("case_text", ""))
+                ok = judge_correctness(tr, source)
             except Exception as e:
                 log_only(f"[verify] correctness judge failed on one triple ({e}) -- skipping it")
-                st.step(f"{tk} (judge error)")
+                ok = None
+            if ok is None:
+                n_no_verdict += 1
+                st.step(f"{tk} (no verdict)")
                 continue
             per_ticker[tk][1] += 1
             if ok:
@@ -102,21 +132,21 @@ def verify_graph(cases, rng=None):
     corr = wilson(n_ok, n_corr)
     cov_captured = cov_total = 0
     with Stage("Judging chunk coverage", total=len(sampled_chunks), every=5) as st:
-        for ch in sampled_chunks:
-            rel = [tr for _, c, tr in sampled_triples if c["ticker"] == ch["ticker"]]
+        for tk, case, role, text in sampled_chunks:
+            rel = [tr for tr in case["triples"] if is_extracted(tr) and tr["properties"].get("role") == role]
             try:
-                res = judge_coverage(rel, ch["text"]) if rel else None
+                res = judge_coverage(rel, text) if rel else None
             except Exception as e:
                 log_only(f"[verify] coverage judge failed on one chunk ({e}) -- skipping it")
                 res = None
             if res:
                 cov_captured += res[0]
                 cov_total += res[1]
-            st.step(ch["ticker"])
+            st.step(tk)
     cov = wilson(cov_captured, cov_total)
     report = {
         "sampled_tickers": sampled_tickers,
-        "correctness": {"supported": n_ok, "judged": n_corr, "point": corr[0], "ci95": (corr[1], corr[2])},
+        "correctness": {"supported": n_ok, "judged": n_corr, "no_source": n_no_source, "no_verdict": n_no_verdict, "point": corr[0], "ci95": (corr[1], corr[2])},
         "coverage": {"captured": cov_captured, "of_total": cov_total, "point": cov[0], "ci95": (cov[1], cov[2])},
         "per_ticker_correctness": {tk: {"supported": v[0], "judged": v[1]} for tk, v in per_ticker.items()},
     }
@@ -133,6 +163,8 @@ def print_verification_report(report):
     c = report["correctness"]
     say(f"  Correctness (faithfulness): {pct(c['point'])} [95% CI {pct(c['ci95'][0])}-{pct(c['ci95'][1])}]  "
         f"({c['supported']}/{c['judged']} triples supported)")
+    if c["no_source"] or c["no_verdict"]:
+        say(f"  Not judged: {c['no_source']} without source text in {cfg.CACHE_DIR}, {c['no_verdict']} without a verdict")
     v = report["coverage"]
     say(f"  Coverage (completeness):    {pct(v['point'])} [95% CI {pct(v['ci95'][0])}-{pct(v['ci95'][1])}]  "
         f"({v['captured']}/{v['of_total']} facts captured)")
