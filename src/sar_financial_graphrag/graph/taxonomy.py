@@ -8,7 +8,7 @@ ACTION_TAXONOMY = {
     "PRICE_DECREASE":      r"price (decrease|cut|reduction)|lower(ed)? prices|discount",
     "CAPACITY_EXPANSION":  r"capacity|new (plant|facility|line|store|branch)|expan(d|sion) (of )?(production|capacity|facilit)|opened",
     "CAPACITY_REDUCTION":  r"clos(ed|ure|ing)|close (?:\w+ ){0,3}(stores?|plants?|facilit|branch|sites?|locations?)|shut ?down|idled?|consolidat(e|ed|ing|ion of) (?:\w+ ){0,2}(facilit|plant|operation|site|branch|store|warehouse)",
-    "ACQUISITION":         r"acqui(re|red|sition)|purchase of|bought",
+    "ACQUISITION":         r"acqui(re|red|sition)|merg(er|ed)|purchase of|bought",
     "DIVESTITURE":         r"divest|sold (the|its)|disposal|sale of (the )?(business|segment|unit)|exit(ed)? (the )?(business|segment)",
     "MARKET_ENTRY":        r"enter(ed|ing)? (the |a )?(new )?market|expanded into|launched in|new (geograph|region|countr)",
     "MARKET_EXIT":         r"exit(ed)? (the )?market|withdr(ew|aw)|discontinued operations in",

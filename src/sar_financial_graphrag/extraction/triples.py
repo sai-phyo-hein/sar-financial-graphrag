@@ -7,6 +7,7 @@ same budget (split-and-retry) so tail triples are never silently dropped.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from .. import config as cfg
 from ..cache import cache_get, cache_set
@@ -56,14 +57,24 @@ _NOT_AN_OBJECT = re.compile(
     r"|(the |our |its )?(company|business(es)?|operations?|results?( of operations)?|statements?|filing|report)"
     r"|((january|february|march|april|may|june|july|august|september|october|november|december)\b[\s\d,]*)"
     r"|(fiscal )?(year|quarter)?\s*(19|20)\d\d([-/]\d+)*", re.I)
-_BOILERPLATE = re.compile(r"forward-looking|no assurance|differ materially|risk factors?\b"
+_BOILERPLATE = re.compile(r"\bASU\b|\bFASB\b|is (?:calculated|defined|computed|determined) (?:as|by)|forward-looking|no assurance|differ materially|risk factors?\b"
                           r"|fair value|\bestimat(?:e|es|ing|ion)\b|accounting (?:for|polic|standard|and)|(?:assets|liabilities) (?:acquired|assumed)"
                           r"|(?:acquired|assumed) (?:net |intangible )*(?:assets|liabilities)", re.I)
 _HYPOTHETICAL = re.compile(r"\b(?:may|might|could|would|if (?:we|the)|(?:in)?ability to|failure to|risks? (?:of|that|related|associated))\b", re.I)
-# verbs that report a result or a state, not a decision
-_OUTCOME_VERB = re.compile(r"(?:increas|decreas|declin|grew|grow|rose|ris(?:e|ing)|fell|fall|improv|total|compar|driv|attribut|result|reflect|impact|"
-                           r"affect|report|includ|compris|consist|operat|provid|offer|serv|contain|expect|believ|remain|represent)|"
-                           r"(?:is|are|was|were|has|have|had|be|been|due|use[sd]?|monitors?|recogni[sz]ed?|generated?)\b", re.I)
+# An action is something decided or done, so its verb must be one of these. Any other verb ("related", "calculated",
+# "exposed") describes a result or a state: the record is kept as a situation fact.
+_DECISION_VERB = re.compile(
+    r"(?:acquir|purchas|bought|buy|merg|complet|clos|sold|sell|divest|dispos|exit|discontinu|ceas|terminat|wind|suspend|withdr|"
+    r"open|launch|introduc|releas|unveil|roll|enter|expand|extend|relocat|consolidat|restructur|reorgani|streamlin|eliminat|"
+    r"redirect|reallocat|shift|transition|migrat|convert|upgrad|moderni|invest|build|built|construct|develop|licens|sign|award|won|"
+    r"partner|collaborat|agreed|agree|announc|declar|approv|authori|adopt|implement|initiat|begin|began|begun|start|commenc|"
+    r"execut|appoint|hir|nam|promot|issu|repurchas|refinanc|borrow|repaid|repay|redeem|amend|settl|fil|submit|rais|lower|cut|"
+    r"reduc|increas|pric|establish|creat|form|join|integrat|replac|reposition|return)\w*$")
+_AUXILIARY = {"we", "have", "has", "had", "will", "to", "be", "been", "is", "are", "was", "were", "also", "recently", "successfully"}
+# decisions only if their object is one: "INCREASED | prices" is, "INCREASED | net sales" is not
+_RISE_OR_FALL = re.compile(r"(?:rais|lower|cut|reduc|increas)\w*$")
+_DECIDED_AMOUNT = re.compile(r"pric|dividend|guidance|outlook|store|plant|facilit|branch|capacity|workforce|headcount|position|debt|borrow|loan|credit", re.I)
+_FILING_YEAR = re.compile(r"=== .*? \((\d{4})-\d\d-\d\d\) ===")
 
 
 def _tokens(text):
@@ -104,41 +115,48 @@ def parse_records(response, ticker, chunk_id):
     return triples
 
 
-def checked(triple, chunk_text):
-    """The support test for one record (proposal, "Hallucination Control"): the triple as the text supports it,
-    or None. No model is asked. The quote must be in the chunk and must name the object; what may happen is not a
-    fact; the verb must be the quote's; an action's type must be recognisable in the quote, else it is
-    OTHER_ACTION; and a record that only reports a result or a state is a situation fact, not an action."""
+def checked(triple, chunk_text, filing_year=None):
+    """The support test for one record (proposal, "Hallucination Control"): (the triple as the text supports it, None)
+    or (None, why not). No model is asked. The quote must be in the chunk and must name the object, and what may
+    happen is not a fact. An action needs a decision verb that the quote contains; its type must be recognisable in
+    the quote, else it is OTHER_ACTION. A record that fails only as an action, or whose latest date is two or more
+    years before the filing (company history, repeated in every filing), is kept as a situation fact."""
     p, name = triple["properties"], triple["object"]["name"]
     quote = p["quote"]
-    if (_NOT_AN_OBJECT.fullmatch(name) or not quote_is_in(quote, chunk_text) or _BOILERPLATE.search(f"{name} {quote}")
-            or _HYPOTHETICAL.search(quote)):
-        return None
-    said = {w[:4] for w in _words(quote)}
+    if _NOT_AN_OBJECT.fullmatch(name):
+        return None, "object is a number, a date or generic"
+    if not quote_is_in(quote, chunk_text):
+        return None, "quote not in the text"
+    if _BOILERPLATE.search(f"{name} {quote}"):
+        return None, "disclaimer, definition or accounting"
+    if _HYPOTHETICAL.search(quote):
+        return None, "hypothetical"
+    said, spoken = {w[:4] for w in _words(quote)}, _tokens(quote)
     if not any(w[:4] in said for w in _words(name)):
-        return None
-    verb, atype = triple["predicate"], None
-    verb_said = _tokens(verb.replace("_", " "))[0] in _tokens(quote)      # as written: "expand our presence" is not EXPANDED
+        return None, "quote does not name the object"
+    main = next((w for w in triple["predicate"].lower().split("_") if w not in _AUXILIARY), "")
+    verb, atype = triple["predicate"] if main in spoken else "CITES", None
     if p["role"] == "action":
         claimed = p["category"]
-        atype = claimed if claimed in ACTION_TAXONOMY and _ACTION_RX[claimed].search(quote) else classify_action("", quote)
-        if not verb_said:                       # e.g. a verb copied from the prompt: take the quote's own words
-            m = None if atype == "OTHER_ACTION" else _ACTION_RX[atype].search(quote)
-            words = _tokens(m.group(0) + re.match(r"\w*", quote[m.end():]).group(0)) if m else []
-            if not any(w.endswith("ed") or w in ("sold", "bought", "withdrew") for w in words):
-                return None                     # "trade tariffs" or "our acquisition of X" says nothing was done now
-            verb = "_".join(words[:3]).upper()
-        elif _OUTCOME_VERB.match(verb.replace("_", " ")):
-            atype = classify_action(verb, name)   # "INCREASED | prices" is a decision, "INCREASED | net sales" is not
-            atype = None if atype == "OTHER_ACTION" else atype
-    elif not verb_said:
-        verb = "CITES"
+        by_quote = claimed if claimed in ACTION_TAXONOMY and _ACTION_RX[claimed].search(quote) else classify_action("", quote)
+        if main in spoken and _DECISION_VERB.match(main):
+            atype = by_quote if not _RISE_OR_FALL.match(main) or _DECIDED_AMOUNT.search(name) else None
+        elif by_quote != "OTHER_ACTION":        # the model's verb is no use: take the quote's own, if it says "acquired"
+            m = _ACTION_RX[by_quote].search(quote)
+            words = _tokens(m.group(0) + re.match(r"\w*", quote[m.end():]).group(0))
+            if any(_DECISION_VERB.match(w) and (w.endswith("ed") or w in ("sold", "bought", "withdrew")) for w in words):
+                verb, atype = "_".join(words[:3]).upper(), by_quote
+        if atype is None and main not in spoken:
+            return None, "verb not in the quote"
+        years = [int(y) for y in re.findall(r"\b(?:19|20)\d\d\b", quote)]
+        if atype and filing_year and years and max(years) < filing_year - 1:
+            atype = None
     props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
     if atype:
         props["action_type"] = atype
     else:
         props["category"] = p["category"] if p["category"] in FACT_KINDS else "DRIVER"
-    return {**triple, "predicate": verb, "properties": props}
+    return {**triple, "predicate": verb, "properties": props}, None
 
 
 def deduplicate_triples(triples):
@@ -188,39 +206,44 @@ def _extract_chunk_content(content, ctx, ticker, chunk_id, budget=None, depth=0,
 
 
 def extract_filing(text, company_metadata, cache_key=None):
-    """Checked triples of ONE filing's MD&A, cached per filing: (triples, chunks as the extractor saw them, n_extracted).
-    The text is split once; the text arm stores the same chunks unresolved. Coreference is resolved over the
-    whole text, because an antecedent can sit in a different chunk than its pronoun."""
+    """One filing's MD&A: (checked triples, chunks as the extractor saw them, Counter of extracted / rejected / why).
+    What the model answered is cached per filing; the checks run on it every time, so changing a check costs
+    nothing. The text is split once; the text arm stores the same chunks unresolved. Coreference is resolved over
+    the whole text, because an antecedent can sit in a different chunk than its pronoun."""
     if not text or not text.strip():
-        return [], [], 0
-    if cache_key is not None:
-        hit = cache_get(cache_key)
-        if hit is not None:
-            return hit["triples"], hit["chunks"], hit["extracted"]
-    raw = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
-    lines = resolve_pronouns("\n".join(c["content"] for c in raw), company_metadata,
-                             cache_key=f"{cache_key}_resolved" if cache_key else None).split("\n")
-    chunks, pos = [], 0
-    for c in raw:                                   # edits stay within a line, so line counts give the chunks back
-        n = c["content"].count("\n") + 1
-        chunks.append({"chunk_id": c["chunk_id"], "content": "\n".join(lines[pos:pos + n])})
-        pos += n
-    ctx, ticker = format_company_metadata(company_metadata), company_metadata.get("ticker", "UNKNOWN")
-    kept, n_extracted = [], 0
-    for ch in chunks:
-        got = _extract_chunk_content(ch["content"], ctx, ticker, ch["chunk_id"])
-        n_extracted += len(got)
-        kept.extend(tr for tr in (checked(g, ch["content"]) for g in got) if tr)
-    log_only(f"    MD&A: {len(kept)} triple(s) from {len(chunks)} chunk(s); {n_extracted - len(kept)} rejected by the support test")
-    if cache_key is not None:
-        cache_set(cache_key, {"triples": kept, "chunks": chunks, "extracted": n_extracted})
-    return kept, chunks, n_extracted
+        return [], [], Counter()
+    hit = cache_get(f"{cache_key}_records") if cache_key else None
+    if hit is None:
+        raw = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
+        lines = resolve_pronouns("\n".join(c["content"] for c in raw), company_metadata,
+                                 cache_key=f"{cache_key}_resolved" if cache_key else None).split("\n")
+        chunks, pos = [], 0
+        for c in raw:                               # edits stay within a line, so line counts give the chunks back
+            n = c["content"].count("\n") + 1
+            chunks.append({"chunk_id": c["chunk_id"], "content": "\n".join(lines[pos:pos + n])})
+            pos += n
+        ctx, ticker = format_company_metadata(company_metadata), company_metadata.get("ticker", "UNKNOWN")
+        hit = {"chunks": chunks, "records": [rec for ch in chunks for rec in
+                                             _extract_chunk_content(ch["content"], ctx, ticker, ch["chunk_id"])]}
+        if cache_key is not None:
+            cache_set(f"{cache_key}_records", hit)
+    source = {c["chunk_id"]: c["content"] for c in hit["chunks"]}
+    year = _FILING_YEAR.search(text)
+    kept, n = [], Counter(extracted=len(hit["records"]), rejected=0)
+    for rec in hit["records"]:
+        tr, why = checked(rec, source[rec["properties"]["chunk_id"]], int(year.group(1)) if year else None)
+        if tr:
+            kept.append(tr)
+        else:
+            n.update({"rejected": 1, why: 1})
+    log_only(f"    MD&A: {len(kept)} triple(s) from {len(source)} chunk(s); {n['rejected']} rejected by the support test")
+    return kept, hit["chunks"], n
 
 
 def extract_triples(filings, company_metadata, file_date, cache_key=None):
     """One case's triples from its filings, [(cache key or None, text)]. ``file_date`` is the case's T-1 and
     chunk ids run through the case. With ``cache_key``, what the extractor read and rejected is kept for the checks."""
-    triples, chunks, n_extracted, n_kept = [], [], 0, 0
+    triples, chunks, counts = [], [], Counter()
     for key, text in filings:
         got, chs, n = extract_filing(text, company_metadata, cache_key=key)
         base = len(chunks)
@@ -228,10 +251,10 @@ def extract_triples(filings, company_metadata, file_date, cache_key=None):
         chunks += [{**c, "chunk_id": ids[c["chunk_id"]]} for c in chs]
         triples += [{**t, "properties": {**t["properties"], "file_date": str(file_date), "chunk_id": ids[t["properties"]["chunk_id"]]}}
                     for t in got]
-        n_extracted, n_kept = n_extracted + n, n_kept + len(got)
+        counts.update(n)
     if cache_key is not None:
         cache_set(f"{cache_key}_chunks", chunks)
-        cache_set(f"{cache_key}_support", {"extracted": n_extracted, "rejected": n_extracted - n_kept})
+        cache_set(f"{cache_key}_support", {"extracted": 0, "rejected": 0, **counts})
     return deduplicate_triples(triples)
 
 

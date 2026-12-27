@@ -30,6 +30,7 @@ template shows only placeholders). Profiles are built once per case at build tim
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 
@@ -133,13 +134,14 @@ def parse_profile(text):
 
 
 def build_profile(ticker, situation_date, triples, chat=None):
-    """Factor profile of one case (cached per ticker + situation date)."""
-    key = case_key(ticker, as_date(situation_date), f"profile{PROFILE_VERSION}")   # new case text, new profile
+    """Factor profile of one case (cached per case and the facts it is made from)."""
+    facts = profile_input(triples)
+    seen = hashlib.sha256(facts.encode()).hexdigest()[:12]            # other facts, other profile
+    key = case_key(ticker, as_date(situation_date), f"profile{PROFILE_VERSION}_{seen}")
     hit = cache_get(key)
     if hit is not None:
         return hit
     chat = chat or or_chat
-    facts = profile_input(triples)
     resp, _ = chat(PROFILE_SYSTEM_PROMPT, f"COMPANY: {ticker}\nFACTS:\n{facts}", category="profile", max_tokens=1200)
     prof = parse_profile(resp)
     n_parsed = sum(1 for f in FACTORS if prof[f]["summary"] or max(prof[f]["p"].values()) > 1 / len(outcomes(f)) + 1e-9)

@@ -293,7 +293,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Two kinds of record:* what the company did (action), and drivers, segments, markets and products (situation, `CITES`).
   - *Every record quotes the filing* and code checks the quote, the verb, the object and the action type. What may happen is no
     action; a change in sales is no action.
-  - `build_quality.json` lists the action types and 20 sample actions with their quotes. The build warns if one type dominates.
+  - *An action needs a decision verb* ("acquired", "closed", "launched"). Other records, and company history dated two or more
+    years before the filing, stay in the graph as situation facts.
+  - *The model's answers are cached before the checks run*, so changing a check does not mean paying for extraction again.
+  - `build_quality.json` lists why records were rejected, the action types and 20 sample actions with their quotes. The build warns if one type dominates.
 - **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
   - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only
     duplicated them. The numeric silver standard therefore has nothing left to compare and reads n/a.

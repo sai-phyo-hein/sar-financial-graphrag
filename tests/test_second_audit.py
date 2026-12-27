@@ -103,7 +103,7 @@ def test_extraction_applies_and_counts_the_support_test(monkeypatch, tmp_path):
     monkeypatch.setattr(tx, "or_chat", lambda *a, **k: ("A|CAPACITY_EXPANSION|OPENED|new plant|Facility|We opened a new plant\nA|LITIGATION|SETTLED|lawsuit|Case|we settled the lawsuit\n<END>", "stop"))
     got = tx.extract_triples([("f", "We opened a new plant.")], {"ticker": "AAA"}, "2025-01-01", cache_key="k")
     assert [t["object"]["name"] for t in got] == ["new plant"]
-    assert tx.cache_get("k_support") == {"extracted": 2, "rejected": 1}
+    assert tx.cache_get("k_support") == {"extracted": 2, "rejected": 1, "quote not in the text": 1}
 
 
 def test_standard_tags_are_never_merged():
