@@ -1,0 +1,191 @@
+"""Three-tier normalisation registries (entity / predicate / label).
+
+Per item: cosine >= 0.95 auto-merge; 0.65..0.95 batched LLM SAME/DIFFERENT with an A/B choice
+of canonical form (logged in ``change_log``); < 0.65 new canonical. Names containing a digit
+need >= 0.999 to auto-merge. Tickers are exact identifiers and never go through a registry.
+"""
+from __future__ import annotations
+
+import re
+
+import numpy as np
+
+from ..llm import or_chat, or_embed
+from ..runtime import log_only
+
+HIGH_CONFIDENCE_THRESHOLD = 0.95
+LLM_REFINEMENT_THRESHOLD = 0.65
+DIGIT_GUARD_THRESHOLD = 0.999
+LLM_PAIR_BATCH = 40
+
+REG_PROMPTS = {
+    "entity": (
+        "You curate a financial knowledge graph. For each numbered pair, A is an EXISTING canonical "
+        "entity and B is an INCOMING one (each with an ontology label). Decide if they are the SAME "
+        "real-world concept (aliases / abbreviations / surface variants).\n"
+        "Rules: different labels -> DIFFERENT unless clearly the same thing; whole != part; "
+        "cause != effect; a metric != a process on that metric; a metric for a different period or "
+        "segment is DIFFERENT. When in doubt: DIFFERENT.\n"
+        "If SAME, choose the canonical form: A (keep existing) unless B is clearly more specific or "
+        "more standard (e.g. a us-gaap_ tag beats a plain phrase), then B.\n"
+        "Output exactly one line per pair, nothing else:  <id>|SAME|A  or  <id>|SAME|B  or  <id>|DIFFERENT"
+    ),
+    "predicate": (
+        "You normalise relationship types in a financial knowledge graph. For each numbered pair, "
+        "A is an EXISTING canonical predicate and B is an INCOMING one. Decide if they express the "
+        "SAME relationship type. Synonyms and near-synonyms are SAME (GREW_AT / INCREASED_TO / "
+        "ROSE_TO); opposites are DIFFERENT (INCREASED vs DECREASED); a state verb (REACHED, "
+        "REPORTED) is DIFFERENT from a change verb (GREW, DECLINED) and from an action verb "
+        "(ACQUIRED, LAUNCHED, EXPANDED_INTO).\n"
+        "If SAME, choose the canonical: A unless B is clearly more standard or concise, then B.\n"
+        "Output exactly one line per pair, nothing else:  <id>|SAME|A  or  <id>|SAME|B  or  <id>|DIFFERENT"
+    ),
+    "label": (
+        "You normalise ontology class labels (PascalCase nouns) in a knowledge graph. For each "
+        "numbered pair, A is an EXISTING canonical label and B is an INCOMING one. SAME if they name "
+        "the same class (Metric / FinancialMetric / KPI); DIFFERENT if one is a subclass or a "
+        "different kind of thing (Segment vs Market, Product vs ProductLine is SAME only if used "
+        "interchangeably). If SAME, choose the canonical: A unless B is the more generic standard "
+        "term, then B.\n"
+        "Output exactly one line per pair, nothing else:  <id>|SAME|A  or  <id>|SAME|B  or  <id>|DIFFERENT"
+    ),
+}
+
+_DECISION_RE = re.compile(r"\s*(\d+)\s*\|\s*(SAME|DIFFERENT)(?:\s*\|\s*([AB]))?", re.I)
+
+
+def parse_pair_decisions(resp, n):
+    """-> list of (same, 'A'|'B') for ids 1..n; unparseable -> (False, 'B')."""
+    decided = {}
+    for line in resp.splitlines():
+        m = _DECISION_RE.match(line.strip())
+        if m:
+            decided[int(m.group(1))] = (m.group(2).upper() == "SAME", (m.group(3) or "A").upper())
+    return [decided.get(i + 1, (False, "B")) for i in range(n)]
+
+
+def llm_pair_decisions(kind, pairs):
+    """pairs: list of (A_desc, B_desc). Safer to keep separate than to merge wrongly."""
+    out = []
+    for start in range(0, len(pairs), LLM_PAIR_BATCH):
+        batch = pairs[start:start + LLM_PAIR_BATCH]
+        user = "Pairs:\n" + "\n".join(f"{i+1}. A: {a}\n   B: {b}" for i, (a, b) in enumerate(batch))
+        try:
+            resp, _ = or_chat(REG_PROMPTS[kind], user, category="resolve", max_tokens=8 * len(batch) + 32)
+            out.extend(parse_pair_decisions(resp, len(batch)))
+        except Exception as e:
+            log_only(f"    [resolve/{kind}] LLM pass failed ({e}) -- treating batch as DIFFERENT")
+            out.extend([(False, "B")] * len(batch))
+    return out
+
+
+class Registry:
+    """In-memory canonical registry for one kind. ``resolve(items) -> {raw_name: canonical_id}``;
+    items are strings or {name, label}. Every decision is recorded for the audit export."""
+
+    def __init__(self, kind, high=HIGH_CONFIDENCE_THRESHOLD, low=LLM_REFINEMENT_THRESHOLD,
+                 embed=None, decide=None):
+        self.kind, self.high, self.low = kind, high, low
+        self.names, self.vecs, self.labels = [], [], []
+        self.cache, self.canonical_name = {}, {}
+        self.decisions, self.change_log = [], []
+        self._alias = {}
+        # injectable for tests / offline use
+        self._embed = embed or (lambda names: or_embed(names, category="resolve_embed"))
+        self._decide = decide or llm_pair_decisions
+
+    def __getstate__(self):
+        # the embed / decide callables are not saved; a loaded registry uses the live defaults
+        return {k: v for k, v in self.__dict__.items() if k not in ("_embed", "_decide")}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._embed = lambda names: or_embed(names, category="resolve_embed")
+        self._decide = llm_pair_decisions
+
+    def canon(self, cid):
+        while cid in self._alias:
+            cid = self._alias[cid]
+        return cid
+
+    def _nearest(self, v):
+        if not self.vecs:
+            return None, -1.0
+        sims = np.asarray(self.vecs) @ v
+        j = int(np.argmax(sims))
+        return j, float(sims[j])
+
+    @staticmethod
+    def _desc(name, label):
+        return f'"{name}"' + (f" [{label}]" if label else "")
+
+    def resolve(self, items):
+        norm = []
+        for it in items:
+            if isinstance(it, dict):
+                norm.append((str(it.get("name", "")).strip(), (it.get("label") or "").strip()))
+            else:
+                norm.append((str(it).strip(), ""))
+        unique = list(dict.fromkeys(n for n in norm if n[0]))
+        todo = [n for n in unique if n[0] not in self.cache]
+        pending = []
+        if todo:
+            # several labels can share one name; embed each name once
+            todo_names = list(dict.fromkeys(n for n, _ in todo))
+            vec_by_name = dict(zip(todo_names, self._embed(todo_names)))
+            for name, label in todo:
+                if name in self.cache:
+                    continue
+                v = np.asarray(vec_by_name[name], dtype=np.float32)
+                j, sim = self._nearest(v)
+                has_digit = bool(re.search(r"\d", name)) or (j is not None and j >= 0 and re.search(r"\d", self.names[j]))
+                auto = DIGIT_GUARD_THRESHOLD if has_digit else self.high
+                if j is not None and j >= 0 and sim >= auto:
+                    cid, method = j, "auto"
+                else:
+                    cid = len(self.names)
+                    self.names.append(name)
+                    self.vecs.append(v)
+                    self.labels.append(label)
+                    if j is not None and j >= 0 and sim >= self.low:
+                        pending.append((cid, j, sim, name, label))
+                        method = "llm_pending"
+                    else:
+                        method = "new"
+                self.cache[name] = cid
+                self.decisions.append({"kind": self.kind, "name": name, "label": label,
+                                       "nearest": self.names[j] if j is not None and j >= 0 else None,
+                                       "similarity": round(sim, 4), "method": method, "cid": cid})
+        if pending:
+            pairs = [(self._desc(self.names[self.canon(t)], self.labels[self.canon(t)]), self._desc(n, lab))
+                     for (_c, t, _s, n, lab) in pending]
+            for (cid, t, _sim, name, label), (same, canonv) in zip(pending, self._decide(self.kind, pairs)):
+                t = self.canon(t)
+                rec = next(d for d in reversed(self.decisions) if d["cid"] == cid and d["kind"] == self.kind)
+                if not same:
+                    rec["method"] = "llm_reject"
+                    continue
+                self._alias[cid] = t
+                rec["method"] = "llm_merge"
+                rec["cid"] = t
+                if canonv == "B" and self.names[t] != name:
+                    self.change_log.append({"kind": self.kind, "old_canonical": self.names[t], "new_canonical": name})
+                    self.names[t] = name
+                    self.labels[t] = label or self.labels[t]
+        for cid_i in range(len(self.names)):
+            self.canonical_name[cid_i] = self.names[self.canon(cid_i)]
+        return {n: self.canon(self.cache[n]) for n, _ in unique}
+
+    def export(self):
+        return {"kind": self.kind,
+                "thresholds": {"auto": self.high, "llm_band": self.low, "digit_guard": DIGIT_GUARD_THRESHOLD},
+                "canonical": {str(i): self.names[self.canon(i)] for i in range(len(self.names)) if self.canon(i) == i},
+                "raw_to_canonical": {k: self.names[self.canon(v)] for k, v in self.cache.items()},
+                "decisions": self.decisions, "change_log": self.change_log}
+
+
+def new_registries(**kw):
+    """Predicate registries are ROLE-SCOPED: a situation verb can never merge with an action verb."""
+    return {"entity": Registry("entity", **kw), "label": Registry("label", **kw),
+            "predicate:situation": Registry("predicate", **kw), "predicate:action": Registry("predicate", **kw),
+            "predicate:other": Registry("predicate", **kw)}
