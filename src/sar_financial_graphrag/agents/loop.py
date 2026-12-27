@@ -6,7 +6,7 @@ Protocol, parsed from the model's text (no native tool calling):
 * ``NOTE|...``            -- the summary; NOTES are the agent's only memory
 * ``DECIDE|yes|no|abstain|<reason>``
 
-Four arms differ in tools and role visibility (H2 = sar vs untyped is the proposal's hypothesis H; H1 = untyped vs plaintext is a baseline step):
+Four arms differ in tools and role visibility (sar vs untyped is the proposal's hypothesis H):
 
 * plaintext    -- text chunks only
 * analogical   -- DeFine-style factor profiles, analogues by profile similarity (no graph, no roles)
@@ -165,38 +165,59 @@ def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles
 
 # ---------- decision grounding ----------------------------------------------------------------
 NUM_RE = re.compile(r"\d[\d,]*\.?\d*\s*[%KMB]?")
-NODATA_RE = re.compile(r"\b(no|lack of|insufficient|not enough|absence of|without)\b.{0,40}"
-                       r"\b(data|information|precedent|metric|evidence|comparable)", re.I)
-_FIG_RE = re.compile(r"(?<![\w.])-?\d[\d,]*\.?\d*")
+_DATA_NOUN = r"(?:data|information|precedents?|metrics?|evidence|comparables?)\b"
+# A bare "no" counts only right before the noun ("no usable data"): "AAA resolved no, precedent BBB ..."
+# states an outcome, and rejecting it would push every arm towards "yes".
+NODATA_RE = re.compile(r"\b(?:lack of|insufficient|not enough|absence of|without)\b.{0,40}\b" + _DATA_NOUN
+                       + r"|(?<!resolved )(?<!outcome )(?<!outcome=)\bno (?:(?:usable|available|relevant|sufficient|historical|"
+                         r"resolved|similar|comparable|clear|useful|supporting|other|prior|enough) ){0,2}" + _DATA_NOUN, re.I)
+_FIG_RE = re.compile(r"(?<![\w.])-?(\d[\d,]*(?:\.\d+)?)(?:\s?(k|m|b|thousand|million|billion)\b)?", re.I)
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9}
+# not evidence figures: form names, and counts of the precedents themselves ("3 of 5 precedents")
+_NOT_A_FIGURE = re.compile(r"\b10-[KQ]\b|\b\d (?:out )?of (?:the )?\d\b|\b\d (?:similar |resolved )*(?:precedents?|cases?)\b", re.I)
 _DATE_IN_TEXT = re.compile(r"\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
 
 
 def figures(text):
+    """{(digits as written, scale)}; years, signs and thousands separators are ignored."""
     out = set()
-    for m in _FIG_RE.findall(text or ""):
-        s = m.replace(",", "").lstrip("-").rstrip(".")
-        if s and not YEAR_RE.fullmatch(s):
-            out.add(s)
+    for num, unit in _FIG_RE.findall(text or ""):
+        s = num.replace(",", "")
+        if s and not (YEAR_RE.fullmatch(s) and not unit):
+            out.add((s, _SCALE.get(unit.lower(), 1.0)))
     return out
 
 
-def unsupported_figures(reason, notes):
-    """Figures cited in a decision that occur nowhere in the notes (fabrication guard)."""
-    pool = " ".join(notes).replace(",", "")
-    return sorted(f for f in figures(reason) if f not in pool and (f.rstrip("0").rstrip(".") not in pool))
+def unsupported_figures(reason, evidence):
+    """Figures cited in a decision that occur nowhere in ``evidence`` (fabrication guard). Whole
+    numbers are compared, so a cited 5 is not found inside 1500. An amount cited with a unit also
+    matches the full figure it rounds (110M for 110,234,000), because the text arms are shown raw
+    statement values and the graph arms formatted ones."""
+    pool = {float(s) * k for text in evidence for s, k in figures(text)}
+    pool |= {float(s) for text in evidence for s, _ in figures(text)}
+
+    def _found(s, scale):
+        v = float(s)
+        if scale == 1.0:
+            return v in pool
+        tol = 0.5 * 10 ** -len(s.partition(".")[2]) + 1e-9
+        return any(abs(e / scale - v) <= tol for e in pool)
+
+    return sorted(s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _found(s, k))
 
 
-def decision_is_grounded(reason, notes, precedent_tickers):
-    """Must cite a number that appears in the notes, must not be a 'no data' rationale, and must
+def decision_is_grounded(reason, evidence, precedent_tickers):
+    """Must cite numbers, all of which occur in ``evidence`` (the tool output the agent was shown, not
+    its own notes, which it could have written wrongly), must not be a 'no data' rationale, and must
     name a precedent ticker (or the target's own earlier window)."""
     if not reason or NODATA_RE.search(reason):
         return False
     if not NUM_RE.search(reason):
         return False
-    if unsupported_figures(reason, notes):
+    if unsupported_figures(reason, evidence):
         return False
-    low = reason.lower()
-    return any(t.lower() in low for t in precedent_tickers) or "own earlier window" in low
+    return (any(re.search(rf"\b{re.escape(t)}\b", reason, re.I) for t in precedent_tickers)
+            or "own earlier window" in reason.lower())
 
 
 def future_dates(text, qd):
@@ -225,15 +246,19 @@ LEAK_REJECTED = ("REJECTED: this tool output contained a date after T-1, so the 
 
 def run_agent(agent_name, view, query_ticker, query_situation_date, category, chat=None, audit=None):
     """Returns (decision 'yes'|'no'|None, notes, n_calls). ``chat`` defaults to ``or_chat``.
-    ``audit`` (a dict, optional) receives ``leak_rejections`` and ``leaks`` [(tool, dates)]."""
+    ``audit`` (a dict, optional) receives ``leak_rejections``, ``leaks`` [(tool, dates)] and ``grounded``:
+    True for a decision that passed the grounding check, False for one converted to an abstention
+    because it failed, None when the agent itself abstained."""
     chat = chat or or_chat
     audit = audit if audit is not None else {}
     audit.setdefault("leak_rejections", 0)
     audit.setdefault("leaks", [])
+    audit["grounded"] = None
     agent_cfg = AGENT_CONFIGS[agent_name]
     sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker)
     max_calls = cfg.AGENT_MAX_TOOL_CALLS
     notes, n_calls, seen, repeat_streak = [], 0, {}, 0
+    evidence = []   # what the tools really returned; decisions are checked against this
     state = {"precedents": None}
     nudged_abstain = False
 
@@ -261,6 +286,8 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
             return LEAK_REJECTED
         if len(out) > cfg.AGENT_RESULT_MAX_CHARS:
             out = out[:cfg.AGENT_RESULT_MAX_CHARS] + "\n...(truncated; narrow the call)"
+        if not out.startswith("ERROR:"):
+            evidence.append(out)
         return out
 
     # seeded context: own situation, then precedents (both halves before any free move)
@@ -312,21 +339,22 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 return None, notes, n_calls
             d = parse_decision(f"decide|{verdict}")
             if d is not None:
-                if decision_is_grounded(reason, notes, prec_tickers):
+                if decision_is_grounded(reason, evidence, prec_tickers):
+                    audit["grounded"] = True
                     notes.append(f"DECISION: {d} -- {reason}")
                     return d, notes, n_calls
                 if force:
-                    bad = unsupported_figures(reason, notes)
-                    if bad:
-                        notes.append(f"DECISION: abstain (figures not in notes: {', '.join(bad[:6])}) -- {reason}")
-                        return None, notes, n_calls
-                    notes.append(f"DECISION: {d} (weakly grounded) -- {reason}")
-                    return d, notes, n_calls
+                    # proposal, "Hallucination Control": a decision that fails the check is an abstention
+                    audit["grounded"] = False
+                    bad = unsupported_figures(reason, evidence)
+                    why = f"figures not in the evidence: {', '.join(bad[:6])}" if bad else "no figure or precedent cited"
+                    notes.append(f"DECISION: abstain (wanted {d}; {why}) -- {reason}")
+                    return None, notes, n_calls
                 # The rejected figures are NOT echoed back: this message is itself summarised into a
                 # note, and echoing them would launder a fabricated number into the notes.
-                bad = unsupported_figures(reason, notes)
-                pending_result = (("DECIDE rejected: some figures in your reason are NOT in your notes. Only cite numbers "
-                                   "that appear in NOTES. ") if bad else "DECIDE rejected: ") + \
+                bad = unsupported_figures(reason, evidence)
+                pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
+                                   "exactly as the tools showed them. ") if bad else "DECIDE rejected: ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
                                   "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL compare first.")
                 continue
@@ -337,8 +365,9 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         if force:
             d = parse_decision(resp)
             if d is not None:
-                notes.append(f"DECISION (lenient): {d}")
-                return d, notes, n_calls
+                audit["grounded"] = False
+                notes.append(f"DECISION: abstain (wanted {d}, but gave no checkable reason)")
+                return None, notes, n_calls
             notes.append("DECISION: abstain (no parseable decision at cap)")
             return None, notes, n_calls
     notes.append("DECISION: abstain (loop exhausted)")

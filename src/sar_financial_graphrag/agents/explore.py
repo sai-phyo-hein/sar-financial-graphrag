@@ -208,7 +208,7 @@ def render_neighbors(view, nid, edges, strip_roles, limit=30, offset=0):
         groups = defaultdict(list)
         for e in window:
             groups[e["properties"].get("role") or "other"].append(edge_line(view, e, False, e["v"] if e["u"] == nid else e["u"]))
-        for role in ("situation", "action", "other"):
+        for role in ("situation", "action", "result", "other"):
             if groups.get(role):
                 lines.append(f"[{role.upper()}]")
                 lines.extend(groups[role])

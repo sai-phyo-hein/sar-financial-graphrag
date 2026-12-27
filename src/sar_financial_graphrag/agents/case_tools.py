@@ -36,7 +36,7 @@ def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None
     tally = Counter(c["result"] for _, c in hits)
     lines = [f"{len(hits)} most similar resolved cases (outcome public by T-1): yes={tally.get('yes', 0)} no={tally.get('no', 0)}"]
     for sim, c in hits:
-        lines.append(case_card(c["triples"], strip_roles, case_header(c, sim, query_ticker), outcome=c["result"],
+        lines.append(case_card(c["triples"], strip_roles, case_header(c, sim, query_ticker, strip_roles), outcome=c["result"],
                                max_metrics=8, max_actions=4))
     lines.append("Compare the target's trajectory to these cases with compare|metric=<metric name from the cards>.")
     return "\n".join(lines)

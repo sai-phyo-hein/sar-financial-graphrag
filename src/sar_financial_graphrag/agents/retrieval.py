@@ -114,12 +114,13 @@ def retrieve_precedent_cases_memory(query_ticker, query_situation_date, k=None, 
     return out
 
 
-def case_header(c, sim, query_ticker):
+def case_header(c, sim, query_ticker, strip_roles=False):
+    """``strip_roles``: the untyped arm must not learn from the header that some facts are actions."""
     own = " (target's own earlier window)" if c["ticker"] == query_ticker else ""
     mp = c.get("_metapath")
     tl = c.get("target_label")
     tq = (f" | target FY{tl[0]} Q{tl[1]}" + (f" ({c.get('result_form')})" if c.get("result_form") else "")) if tl else ""
-    why = (f" | match: metrics {mp['metric']:.2f} ({mp['shared_metrics']} shared) actions {mp['action']:.2f} "
+    why = (f" | match: metrics {mp['metric']:.2f} ({mp['shared_metrics']} shared) {'other facts' if strip_roles else 'actions'} {mp['action']:.2f} "
            f"sector {mp['sector']:.0f} same-period {mp.get('period', 0):.1f} text {mp['emb']:.2f}" if mp else "")
-    return (f"PRECEDENT {c['ticker']}{own}{tq} | sector={c.get('sector') or '-'} | situation filed {str(c['situation_date'])[:10]} "
+    return (f"PRECEDENT {c['ticker']}{own}{tq} | sector={c.get('sector') or '-'} | {'filed' if strip_roles else 'situation filed'} {str(c['situation_date'])[:10]} "
             f"| resolved {str(c['result_known_date'])[:10]} | score={sim:.2f}{why}")
