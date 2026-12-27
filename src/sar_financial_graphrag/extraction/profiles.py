@@ -53,7 +53,7 @@ FACTOR_SPEC = {
 }
 FACTORS = tuple(FACTOR_SPEC)
 LIKELIHOOD = {"very unlikely": 1, "unlikely": 2, "somewhat unlikely": 3, "somewhat likely": 4, "likely": 5, "very likely": 6}
-PROFILE_VERSION = 3
+PROFILE_VERSION = 4
 
 PROFILE_SYSTEM_PROMPT = (
     "You are a financial analyst. You read the disclosed facts of one company for one filing window and "
@@ -75,8 +75,20 @@ def outcomes(factor):
 def profile_input(triples):
     """Pre-T facts only: result-role triples are dropped, and no role headers are added."""
     from .triples import serialize_triples
+    metrics, other = {}, []
     keep = [t for t in triples if (t.get("properties", {}).get("role") or "") != "result"]
-    return serialize_triples(keep)
+    for t in keep:
+        p = t["properties"]
+        if p.get("source") != "statement":
+            other.append(t)
+            continue
+        length = {"annual": " FY", "quarterly": " Q"}.get(p.get("period_type"), "")
+        value = f"{p['value']:.0f}" if float(p["value"]).is_integer() else str(p["value"])
+        yoy = f" ({p['yoy_pct']:+}% YoY)" if p.get("yoy_pct") is not None else ""
+        metrics.setdefault(t["object"]["name"], []).append((str(p.get("period_end")), length, value, yoy))
+    # one line per metric: the same facts as one line per figure, in about a third of the tokens
+    lines = [f"{m}: " + "; ".join(f"{d}{k} = {v}{y}" for d, k, v, y in sorted(set(fs))) for m, fs in metrics.items()]
+    return "\n".join([*lines, serialize_triples(other)]).strip()
 
 
 def _key(x):

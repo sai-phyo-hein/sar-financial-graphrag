@@ -100,7 +100,7 @@ def test_extraction_applies_and_counts_the_support_test(monkeypatch, tmp_path):
     monkeypatch.setattr(tx, "resolve_pronouns", lambda text, *a, **k: text)
     monkeypatch.setattr(tx, "chunk_document_two_stage", lambda text, **k: [{"chunk_id": 1, "content": text}])
     monkeypatch.setattr(tx, "or_chat", lambda *a, **k: ("T|OPENED|new plant|Facility|x=1\nT|SETTLED|lawsuit|Case|x=1\n<END>", "stop"))
-    got = tx.extract_triples("We opened a plant.", "action", {"ticker": "AAA"}, "2025-01-01", cache_key="k")
+    got = tx.extract_triples([("f", "We opened a plant.")], "action", {"ticker": "AAA"}, "2025-01-01", cache_key="k")
     assert [t["object"]["name"] for t in got] == ["new plant"]
     assert tx.cache_get("k_support") == {"extracted": 2, "rejected": 1}
 

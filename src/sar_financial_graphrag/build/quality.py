@@ -54,9 +54,8 @@ def build_quality_report():
         bank = bool(names & {"noninterestincome", "interestanddividendincomeoperating"})
         if not any(_revenue_rank(n, bank) for n in names):
             no_revenue.append(key)
-        for role in ("situation", "action"):
-            ck = case_key(c["ticker"], as_date(c["situation_date"]).isoformat(), f"{role}_triples")
-            support.update(cache_get(f"{ck}_support") or {})
+        ck = case_key(c["ticker"], as_date(c["situation_date"]).isoformat(), "action_triples")
+        support.update(cache_get(f"{ck}_support") or {})
         r, n = numeric_silver_standard(c)
         right, compared = right + r, compared + n
     actions = Counter(STATE.case_graph["nodes"][e["v"]]["name"] for e in STATE.case_graph["edges"] if e["predicate"] == "TOOK")

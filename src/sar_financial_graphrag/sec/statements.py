@@ -10,7 +10,7 @@ import re
 from .. import config as cfg
 from ..runtime import log_only
 from ..utils import as_date
-from .filings import read_report, reraise_if_unreachable
+from .filings import accession, read_report, reraise_if_unreachable
 
 _XBRL_METADATA_COLUMNS = {"level", "weight", "abstract", "decimals", "scale",
                             "sign", "preferred_sign", "order", "depth"}
@@ -237,6 +237,10 @@ def build_sar_texts(filing_chain, company_metadata):
     rev_prev, rev_n, rev_next = comparable_revenues(
         read_report(filing_chain["naive_baseline"]), read_report(filing_chain["yoy_baseline"]), read_report(filing_chain["target"]))
     return {
+        # one text per filing, oldest first: a quarter shared by several cases is processed and paid for once
+        "filing_ids": [str(accession(f) or f"{fy}Q{q}_{as_date(f.filing_date)}") for (fy, q), f in ctx],
+        "situation_parts": situation_parts,
+        "action_parts": action_parts,
         "situation_text": "\n\n".join(situation_parts),
         "action_text": "\n\n".join(action_parts),
         "revenue_prev": rev_prev,

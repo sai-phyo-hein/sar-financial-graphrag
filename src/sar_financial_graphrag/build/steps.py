@@ -17,9 +17,9 @@ from ..cache import case_key
 from ..checkpoint import checkpoint, write_json
 from ..extraction.triples import build_case_text, extract_triples
 from ..graph.case_graph import build_case_graph, project_flat
-from ..graph.quant import augment_cases_with_statement_facts
+from ..graph.quant import _spans, augment_cases_with_statement_facts, pair_yoy, parse_statement_spans, statement_triples
 from ..llm import OpenRouterUnavailable
-from ..runtime import Stage, StopRun, log_only, run_parallel, say, warn
+from ..runtime import USAGE, Stage, StopRun, log_only, run_parallel, say, warn
 from ..sec.filings import (
     CIK_OF,
     form_of,
@@ -172,11 +172,16 @@ def _extract_case(ticker, cmeta, chain, require_label=False):
     situation_date = as_date(chain["context_filings"][0].filing_date)   # T-1
     result_known = as_date(chain["target"].filing_date)
     sd = situation_date.isoformat()
-    sit_tr = extract_triples(sar["situation_text"], "situation", cmeta, situation_date, cache_key=case_key(ticker, sd, "situation_triples"))
-    act_tr = extract_triples(sar["action_text"], "action", cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
-    add_chunks_for_case(ticker, situation_date, result_known, sar["situation_text"], cache_key=case_key(ticker, sd, "sit"))
-    add_chunks_for_case(ticker, situation_date, result_known, sar["action_text"], cache_key=case_key(ticker, sd, "act"))
-    return {"ticker": ticker, "case_text": build_case_text(sit_tr, act_tr), "sit_tr": sit_tr, "act_tr": act_tr,
+    # Situation facts are the statement lines, parsed exactly: no figure passes through a model (proposal,
+    # "Hallucination Control"). Only MD&A is extracted, once per filing however many cases share it.
+    facts = parse_statement_spans(sar["situation_text"])
+    sit_tr = statement_triples(ticker, pair_yoy(facts), situation_date, form=form_of(chain["context_filings"][0]), spans=_spans(facts))
+    statements, mdna = ([(case_key(ticker, fid, part), text) for fid, text in zip(sar["filing_ids"], sar[parts])]
+                        for part, parts in (("statements", "situation_parts"), ("mdna", "action_parts")))
+    act_tr = extract_triples(mdna, "action", cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
+    add_chunks_for_case(ticker, situation_date, result_known, statements + mdna)
+    newest_first = sorted(sit_tr, key=lambda t: t["properties"]["period_end"], reverse=True)
+    return {"ticker": ticker, "case_text": build_case_text(newest_first, act_tr), "sit_tr": sit_tr, "act_tr": act_tr,
             "situation_date": situation_date, "result_known_date": result_known, "actual": actual, "sar_data": sar,
             "target_label": chain["target_label"]}
 
@@ -328,6 +333,7 @@ def build_graph():
     save_build()   # first: nothing after it may cost the build
     build_quality_report()
     checkpoint("graph")
+    USAGE.summary()
     pool_diagnostic()
 
 

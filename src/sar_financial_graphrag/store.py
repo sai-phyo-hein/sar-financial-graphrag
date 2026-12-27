@@ -5,7 +5,6 @@ from __future__ import annotations
 import numpy as np
 
 from . import config as cfg
-from .cache import cache_get, cache_set
 from .extraction.chunking import chunk_document_two_stage
 from .llm import or_embed
 from .state import STATE
@@ -79,28 +78,22 @@ def case_outcome(ticker, filing_date):
                                     for c in STATE.case_store}
     return STATE.case_outcome_index.get((ticker, as_date(filing_date)))
 
-def add_chunks_for_case(ticker, filing_date, result_known_date, text, cache_key=None):
-    """Chunk a case's text (reusing the cached layout) and embed each chunk. Each chunk keeps
-    ticker + filing_date so text tools apply the same T-1 clamp as the graph tools."""
-    chunks = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
+def add_chunks_for_case(ticker, filing_date, result_known_date, filings):
+    """Chunk a case's filing texts, [(cache key or None, text)], reusing each filing's cached layout, and embed
+    each chunk (cached by content). Each chunk keeps ticker + filing_date (the case's T-1) so text tools apply the
+    same T-1 clamp as the graph tools."""
+    chunks = [c for key, text in filings for c in chunk_document_two_stage(text, cache_key=f"{key}_chunks" if key else None)]
     if not chunks:
         return
-    emb_ck = f"{cache_key}_chunk_embs_{cfg.EMBED_MODEL}" if cache_key else None
-    cached = cache_get(emb_ck) if emb_ck else None
-    if cached is not None:
-        vecs = [np.asarray(v, dtype=np.float32) for v in cached]
-    else:
-        vecs = [np.asarray(v, dtype=np.float32)
-                for v in or_embed([c["content"][:cfg.MAX_CONTEXT_CHARS] for c in chunks], category="chunk_embed")]
-        if emb_ck:
-            cache_set(emb_ck, [[float(x) for x in v] for v in vecs])
+    vecs = [np.asarray(v, dtype=np.float32)
+            for v in or_embed([c["content"][:cfg.MAX_CONTEXT_CHARS] for c in chunks], category="chunk_embed")]
     with STATE.chunk_store_lock:
-        for c, v in zip(chunks, vecs):
+        for i, (c, v) in enumerate(zip(chunks, vecs), 1):
             STATE.chunk_store.append({
                 "text": c["content"],
                 "vec": v,
                 "ticker": ticker,
                 "filing_date": filing_date,
-                "chunk_id": c.get("chunk_id"),
+                "chunk_id": i,
                 "result_known_date": result_known_date
             })

@@ -286,6 +286,12 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Extraction check:* triples are judged against the filing text they came from, not against the case text, which is a
     list of the same triples. *Summary:* "supported" now requires McNemar p < 0.05.
   - *Cache:* entries are keyed by model and text version, so a pilot cache is not reused and extraction is paid again.
+- **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
+  - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only
+    duplicated them. The numeric silver standard therefore has nothing left to compare and reads n/a.
+  - *Filings* are chunked, resolved and extracted once each. Cases of one firm share most of their quarters.
+  - *Factor profiles* get the same facts on one line per metric.
+  - `build` ends with the tokens and cost per step; they are also in `checkpoints/graph/stage_graph.json`.
 - **After the first trial (December 2026).** The grounding check rejected any percentage a tool had not printed. The graph
   and profile arms are shown year-over-year changes, the text arm only the two figures, so its correctly computed changes
   were turned into abstentions. A percentage now counts, for every arm, if it is correct arithmetic on shown figures.

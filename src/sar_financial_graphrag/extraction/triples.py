@@ -165,34 +165,52 @@ def _extract_chunk_content(content, ctx, ticker, role, file_date, chunk_id, budg
     return out
 
 
-def extract_triples(text, role, company_metadata, file_date, cache_key=None):
-    """Pronoun-resolve -> chunk -> extract per chunk -> dedup. Cached by ``cache_key``."""
+def extract_filing(text, role, company_metadata, cache_key=None):
+    """Triples of ONE filing's text, cached per filing: (triples, chunks as the extractor saw them, n_extracted).
+    The text is split once; the text arm stores the same chunks unresolved. Coreference is resolved over the
+    whole text, because an antecedent can sit in a different chunk than its pronoun."""
     if not text or not text.strip():
-        return []
-    ticker = company_metadata.get("ticker", "UNKNOWN")
+        return [], [], 0
     if cache_key is not None:
-        cached = cache_get(cache_key)
-        if cached is not None:
-            log_only(f"    {role}: loaded {len(cached)} triple(s) from cache ({cache_key})")
-            return cached
-    # coreference BEFORE chunking: an antecedent can sit in a different chunk than its pronoun
-    text = resolve_pronouns(text, company_metadata, cache_key=f"{cache_key}_resolved" if cache_key else None)
-    chunks = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
-    ctx = format_company_metadata(company_metadata)
-    all_triples, n_extracted = [], 0
+        hit = cache_get(cache_key)
+        if hit is not None:
+            return hit["triples"], hit["chunks"], hit["extracted"]
+    raw = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
+    lines = resolve_pronouns("\n".join(c["content"] for c in raw), company_metadata,
+                             cache_key=f"{cache_key}_resolved" if cache_key else None).split("\n")
+    chunks, pos = [], 0
+    for c in raw:                                   # edits stay within a line, so line counts give the chunks back
+        n = c["content"].count("\n") + 1
+        chunks.append({"chunk_id": c["chunk_id"], "content": "\n".join(lines[pos:pos + n])})
+        pos += n
+    ctx, ticker = format_company_metadata(company_metadata), company_metadata.get("ticker", "UNKNOWN")
+    kept, n_extracted = [], 0
     for ch in chunks:
-        got = _extract_chunk_content(ch["content"], ctx, ticker, role, file_date, ch["chunk_id"])
+        got = _extract_chunk_content(ch["content"], ctx, ticker, role, None, ch["chunk_id"])
         n_extracted += len(got)
-        all_triples.extend(tr for tr in got if is_supported(tr, ch["content"]))
-    deduped = deduplicate_triples(all_triples)
-    log_only(f"    {role}: {len(deduped)} triple(s) from {len(chunks)} chunk(s)")
-    n_rejected = n_extracted - len(all_triples)
-    if n_rejected:
-        log_only(f"    {role}: {n_rejected} of {n_extracted} triple(s) rejected by the support test")
+        kept.extend(tr for tr in got if is_supported(tr, ch["content"]))
+    log_only(f"    {role}: {len(kept)} triple(s) from {len(chunks)} chunk(s); {n_extracted - len(kept)} rejected by the support test")
     if cache_key is not None:
-        cache_set(cache_key, deduped)
-        cache_set(f"{cache_key}_support", {"extracted": n_extracted, "rejected": n_rejected})
-    return deduped
+        cache_set(cache_key, {"triples": kept, "chunks": chunks, "extracted": n_extracted})
+    return kept, chunks, n_extracted
+
+
+def extract_triples(filings, role, company_metadata, file_date, cache_key=None):
+    """One case's triples from its filings, [(cache key or None, text)]. ``file_date`` is the case's T-1 and
+    chunk ids run through the case. With ``cache_key``, what the extractor read and rejected is kept for the checks."""
+    triples, chunks, n_extracted, n_kept = [], [], 0, 0
+    for key, text in filings:
+        got, chs, n = extract_filing(text, role, company_metadata, cache_key=key)
+        base = len(chunks)
+        ids = {c["chunk_id"]: base + i for i, c in enumerate(chs, 1)}
+        chunks += [{**c, "chunk_id": ids[c["chunk_id"]]} for c in chs]
+        triples += [{**t, "properties": {**t["properties"], "file_date": str(file_date), "chunk_id": ids[t["properties"]["chunk_id"]]}}
+                    for t in got]
+        n_extracted, n_kept = n_extracted + n, n_kept + len(got)
+    if cache_key is not None:
+        cache_set(f"{cache_key}_chunks", chunks)
+        cache_set(f"{cache_key}_support", {"extracted": n_extracted, "rejected": n_extracted - n_kept})
+    return deduplicate_triples(triples)
 
 
 def serialize_triples(triples):
