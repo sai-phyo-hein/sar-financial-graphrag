@@ -15,7 +15,7 @@ from .cards import canon_metric, case_card, is_date_label, metric_rows, yoy
 from .retrieval import case_header, ladybug_db, retrieve_precedent_cases, target_case
 
 
-def tool_situation(query_ticker, query_situation_date, strip_roles):
+def tool_situation(query_ticker, query_situation_date, strip_roles, shuffle=None):
     cc, _ = target_case(query_ticker, query_situation_date)
     sec = STATE.sector_by_ticker.get(query_ticker) or "-"
     c = find_case(query_ticker, query_situation_date) or {}
@@ -23,10 +23,11 @@ def tool_situation(query_ticker, query_situation_date, strip_roles):
     tq = (f" | predicting FY{tl[0]} Q{tl[1]}" + (f" ({c.get('result_form')})" if c.get("result_form") else "")) if tl else ""
     hdr = (f"TARGET {query_ticker} | sector={sec} | standing at T-1 = {str(query_situation_date)[:10]}{tq} "
            "| outcome: HIDDEN (this is the prediction)")
-    return case_card(list(cc["sit_tr"]) + list(cc["act_tr"]), strip_roles, hdr)
+    return case_card(list(cc["sit_tr"]) + list(cc["act_tr"]), strip_roles, hdr, shuffle=shuffle, ticker=query_ticker)
 
 
-def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None, sector=None, include_own=True, state=None):
+def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None, sector=None, include_own=True, state=None,
+                         shuffle=None):
     hits = retrieve_precedent_cases(query_ticker, query_situation_date, k=k, sector=sector, include_own=include_own)
     if state is not None:
         state["precedents"] = hits
@@ -37,7 +38,7 @@ def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None
     lines = [f"{len(hits)} most similar resolved cases (outcome public by T-1): yes={tally.get('yes', 0)} no={tally.get('no', 0)}"]
     for sim, c in hits:
         lines.append(case_card(c["triples"], strip_roles, case_header(c, sim, query_ticker, strip_roles), outcome=c["result"],
-                               max_metrics=8, max_actions=4))
+                               max_metrics=8, max_actions=4, shuffle=shuffle, ticker=c["ticker"]))
     lines.append("Compare the target's trajectory to these cases with compare|metric=<metric name from the cards>.")
     return "\n".join(lines)
 

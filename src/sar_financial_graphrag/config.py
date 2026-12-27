@@ -55,6 +55,9 @@ EXTRACT_MAX_TOKENS_CEILING = _env_int("EXTRACT_MAX_TOKENS_CEILING", 32000)
 JUDGE_MODEL = _env("JUDGE_MODEL", "openai/gpt-5")
 RUN_VERIFY = _env_bool("RUN_VERIFY", False)
 
+# Secondary control arm: the SAR arm with situation/action assigned at random (agents/shuffle.py).
+RUN_SHUFFLED_ROLES = _env_bool("RUN_SHUFFLED_ROLES", True)
+
 # Optional "why not a huge window" arm (was ~89% of pilot cost) -- off by default.
 RUN_FULLCTX = _env_bool("RUN_FULLCTX", False)
 FULLCTX_MODEL = _env("FULLCTX_MODEL", "google/gemini-2.5-pro")

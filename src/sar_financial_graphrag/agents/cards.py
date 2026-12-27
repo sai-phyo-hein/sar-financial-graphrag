@@ -11,6 +11,7 @@ from .explore import kind_label, pred_label
 _REV_HINT = re.compile(r"revenue|sales|netsales|topline", re.I)
 ISO_RE = re.compile(r"^(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 YEAR_RE = re.compile(r"(19|20)\d{2}")
+_BASE_NAME = re.compile(r" \[(?:FY, 10-K|Q, 10-Q)\]")   # period suffix added by metric_rows
 
 
 def canon_metric(raw):
@@ -127,9 +128,9 @@ def yoy(r):
     return latest[0], latest[1], (pcts[-2][0] if len(pcts) > 1 else None)
 
 
-def fmt_metric_line(name, r, strip_roles):
+def fmt_metric_line(name, r, strip_roles, hide_kind=None):
     per = r["periods"]
-    parts = [f"{name} [{kind_label(r['label'], strip_roles)}]"]
+    parts = [f"{name} [{kind_label(r['label'], strip_roles if hide_kind is None else hide_kind)}]"]
     if per:
         labs = sorted((lab for lab in per if lab), reverse=True)[:3]
         parts.append(" ".join(f"{lab[:7] if is_date_label(lab) else lab}:{fmt_val(per[lab])}" for lab in labs))
@@ -146,9 +147,10 @@ def fmt_metric_line(name, r, strip_roles):
     return " | ".join(parts)
 
 
-def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_actions=None):
+def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_actions=None, shuffle=None, ticker=None):
     """Revenue-like metrics first, newest first, with YoY deltas. Both graph arms
-    get the same facts in the same order; only the SAR arm gets the role headings and tags."""
+    get the same facts in the same order; only the SAR arm gets the role headings and tags.
+    ``shuffle`` (a ``RoleShuffle``, with ``ticker``): the same facts under randomly assigned headings."""
     max_metrics = cfg.CARD_MAX_METRICS if max_metrics is None else max_metrics
     max_actions = cfg.CARD_MAX_ACTIONS if max_actions is None else max_actions
     rows = metric_rows(triples)
@@ -161,11 +163,21 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
     sit = sorted([kv for kv in rows.items() if kv[1]["role"] not in ("action", "result")], key=_score)
     act = sorted([kv for kv in rows.items() if kv[1]["role"] == "action"], key=_score)
     res = sorted([kv for kv in rows.items() if kv[1]["role"] == "result"], key=_score) if outcome is not None else []
+    sit, act = sit[:max_metrics], act[:max_actions]
+    if shuffle is not None:
+        # chosen by true role first, so this arm sees exactly the facts the other graph arms see
+        facts = []
+        for name, r in sit + act:
+            role = shuffle.role(ticker, _BASE_NAME.sub("", name), r["role"])
+            facts.append((name, {**r, "role": role, "pred": shuffle.relation(r["pred"], role)}))
+        sit = [f for f in facts if f[1]["role"] != "action"]
+        act = [f for f in facts if f[1]["role"] == "action"]
+    hide_kind = strip_roles or shuffle is not None
     lines = [header + (f"  ->  OUTCOME = {outcome}" if outcome is not None else "")]
     if strip_roles:
         # exactly the facts the SAR card shows, in the same order, without the tags: the two graph
         # arms differ only in the typing, not in which facts they see or where they see them
-        for name, r in sit[:max_metrics] + act[:max_actions]:
+        for name, r in sit + act:
             lines.append("    " + fmt_metric_line(name, r, True))
         if res:
             lines.append("  what followed (the following period, known only after it was filed; FY = annual 10-K figures, "
@@ -174,12 +186,12 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
                 lines.append("    " + fmt_metric_line(name, r, True))
     else:
         lines.append("  [SITUATION]")
-        for name, r in sit[:max_metrics]:
-            lines.append("    " + fmt_metric_line(name, r, False))
+        for name, r in sit:
+            lines.append("    " + fmt_metric_line(name, r, False, hide_kind))
         if act:
             lines.append("  [ACTION]")
-            for name, r in act[:max_actions]:
-                lines.append("    " + fmt_metric_line(name, r, False))
+            for name, r in act:
+                lines.append("    " + fmt_metric_line(name, r, False, hide_kind))
         if res:
             lines.append("  [RESULT]  (the following period, known only after it was filed; FY = annual 10-K figures, Q = quarterly 10-Q)")
             for name, r in res[:6]:

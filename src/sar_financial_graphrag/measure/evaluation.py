@@ -10,6 +10,7 @@ from ..runtime import say
 
 ARMS = [("majority", "naive"), ("plaintext", "plaintext"), ("analogical", "analogical"), ("untyped", "simple_graph"),
         ("sar", "sar_graph")]
+CONTROL = ("shuffled", "shuffled_graph")   # secondary control arm, reported when it was run
 
 
 def wilson(k, n, z=1.96):
@@ -134,7 +135,8 @@ def evaluate(rows):
           "independence_note": independence_note(rows),
           "base_rate_yes": sum(1 for r in rows if r["actual"] == "yes") / max(1, n_targets),
           "arms": {}, "ladder": {}}
-    for lbl, key in ARMS:
+    has_control = any(CONTROL[1] in r for r in rows)
+    for lbl, key in ARMS + ([CONTROL] if has_control else []):
         tp, tn, fp, fn, n_abs = confusion(rows, key)
         n = tp + tn + fp + fn
         acc = wilson(tp + tn, n)
@@ -155,6 +157,11 @@ def evaluate(rows):
     ev["ladder"]["untyped_vs_plaintext (baseline, confirm)"] = paired_delta_ci(rows, "plaintext", "simple_graph")
     ev["ladder"]["sar_vs_untyped (HYPOTHESIS H)"] = paired_delta_ci(rows, "simple_graph", "sar_graph")
     ev["ladder"]["sar_vs_majority"] = paired_delta_ci(rows, "naive", "sar_graph")
+    # secondary control (not H): does the MEANING of the roles help, or only the headings and tags?
+    ev["control"] = {
+        "sar_vs_shuffled (meaning of the roles)": paired_delta_ci(rows, CONTROL[1], "sar_graph"),
+        "shuffled_vs_untyped (formatting alone)": paired_delta_ci(rows, "simple_graph", CONTROL[1]),
+    } if has_control else {}
     ev["secondary_attempted_by_both"] = {
         "analogical_vs_plaintext": paired_delta_ci(rows, "plaintext", "analogical", abstain_policy="skip"),
         "untyped_vs_analogical": paired_delta_ci(rows, "analogical", "simple_graph", abstain_policy="skip"),
@@ -177,7 +184,7 @@ def print_evaluation(ev, majority_class):
     say("=" * 92)
     say(f"{'arm':10s} {'abst':>5s} {'acc':>7s} {'95% CI':>16s} {'bal.acc':>8s} {'MCC':>7s} | "
         f"{'coverage':>8s} {'sel.acc':>8s} {'yes-rate':>9s} {'grounded':>9s} flag")
-    for lbl, _ in ARMS:
+    for lbl in ev["arms"]:
         a = ev["arms"][lbl]
         lo, hi = a["accuracy_ci95"]
         ci = f"[{lo*100:4.0f}%,{hi*100:4.0f}%]" if lo is not None else "      n/a       "
@@ -188,7 +195,7 @@ def print_evaluation(ev, majority_class):
     if failed:
         say(f"WARNING: agent runs that crashed (API or other error) are counted as wrong answers: {failed}. Rerun before reading results.")
     say("-" * 92)
-    for name, d in ev["ladder"].items():
+    for name, d in [*ev["ladder"].items(), *((f"[secondary control] {k}", v) for k, v in ev["control"].items())]:
         if d is None:
             say(f"{name}: no paired cases")
             continue

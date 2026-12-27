@@ -74,6 +74,15 @@ Case–Company–Sector–Company–Case, same-period comparability, embedding a
 | `analogical` | DeFine-style factor profiles (`profile`, `analogues`): no graph, no roles; its own retrieval by profile similarity |
 | `simple_graph` | graph tools, role-blind: no role labels, `ActionType` shown as `Entity`, schema relation names (`TOOK`, `ACTS_ON`, `RESULTED_IN`, `REPORTS`/`REPORTED`, `CITES`) shown as `RELATED_TO` |
 | `sar_graph` | graph tools with `[SITUATION]` / `[ACTION]` / `[RESULT]` roles |
+| `shuffled_graph` (secondary control) | the `sar_graph` arm with situation and action assigned at random |
+
+**Shuffled-role control** (`agents/shuffle.py`). It is not one of the four arms and does not enter H. It uses the SAR arm's
+prompt, tools, headings and `role=` tags on the same facts, so `sar_graph` vs `shuffled_graph` asks whether the *meaning*
+of the roles helps or only the formatting. Each fact gets one random role per ticker and name, fixed by `RANDOM_SEED`, and
+the share called action matches the share on the SAR cards. Results keep their tag, because every graph arm already sees
+them apart. Two things necessarily differ from the SAR arm: facts move to the heading they are assigned to, and
+`ActionType` is shown as `Entity` because it would give the true role away. It adds one agent run per target; turn it off
+with `RUN_SHUFFLED_ROLES=false`.
 
 Predicates extracted from the filing text (for example `EXPANDED_INTO`) are disclosure content, so the untyped arm
 still sees them; only the schema's own relation names, which give the role away, are hidden.

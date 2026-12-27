@@ -3,7 +3,8 @@
 For every target case the agent arms stand at T-1, where the target's own result is not yet visible,
 forecast the drift-adjusted-sign label, and are scored against the actual label. The arms are
 plaintext, simple_graph (untyped, role-blind) and sar_graph (role-visible); the hypothesis test is
-sar_graph vs simple_graph. The agents themselves are part of the system (``agents/``); this module runs them
+sar_graph vs simple_graph. A secondary control, shuffled_graph (SAR with random roles), runs unless
+RUN_SHUFFLED_ROLES=false. The agents themselves are part of the system (``agents/``); this module runs them
 over the targets and scores them. Needs a built run: ``build_graph`` in the same process, or
 ``bundle.load_build()`` for a run built earlier.
 """
@@ -15,6 +16,7 @@ import datetime as dt
 from .. import config as cfg
 from ..agents.fullctx import run_fullcontext
 from ..agents.loop import run_agent
+from ..agents.shuffle import RoleShuffle
 from ..checkpoint import checkpoint, write_json
 from ..graph.flat import largest_component_fraction, point_in_time_view
 from ..runtime import USAGE, Stage, log_only, say, warn
@@ -23,6 +25,11 @@ from ..utils import as_date
 from .evaluation import accuracy_counts, evaluate, independence_note, majority_baseline, paired_delta_ci, print_evaluation, verdict
 
 ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
+CONTROL_ARM = "shuffled_graph"   # secondary: not part of H or of the ladder
+
+
+def arm_names():
+    return ARM_NAMES + ((CONTROL_ARM,) if cfg.RUN_SHUFFLED_ROLES else ())
 
 
 def agent_view(ticker, situation_date):
@@ -32,17 +39,18 @@ def agent_view(ticker, situation_date):
     return LadybugView(ladybug_db(), ticker, situation_date)
 
 
-def predict_one_ticker(item):
+def predict_one_ticker(item, shuffle=None):
     key, cc = item
     ticker = cc.get("ticker", key)
     if cc["actual"] is None:
         return f"{ticker}: no known actual outcome -- cannot score, skipping"
     view = agent_view(ticker, cc["situation_date"])
     preds = {}
-    for agent in ARM_NAMES:
+    for agent in arm_names():
         audit = {}
         try:
-            decision, notes, ncalls = run_agent(agent, view, ticker, cc["situation_date"], category=f"agent_{agent}", audit=audit)
+            decision, notes, ncalls = run_agent(agent, view, ticker, cc["situation_date"], category=f"agent_{agent}", audit=audit,
+                                                shuffle=shuffle)
         except (KeyError, TypeError, NameError, AttributeError, AssertionError, IndexError) as e:
             raise RuntimeError(f"{ticker}/{agent}: programming error in the agent loop -- {type(e).__name__}: {e}") from e
         except Exception as e:
@@ -83,10 +91,13 @@ def predict_one_ticker(item):
         "sar_correct": (preds["sar_graph"]["decision"] == a) if preds["sar_graph"]["decision"] else None,
         "fullctx_correct": (fullctx_dec == a) if fullctx_dec else None,
     }
+    if CONTROL_ARM in preds:
+        d = preds[CONTROL_ARM]["decision"]
+        row[CONTROL_ARM], row["shuffled_correct"] = d, (d == a) if d else None
     with STATE.rows_lock:
         STATE.rows.append(row)
     return (f"{ticker}: actual={a} | plaintext={row['plaintext']} analogical={row['analogical']} simple={row['simple_graph']} "
-            f"sar={row['sar_graph']} fullctx={row['fullctx']} | view_edges={row['n_edges_in_view']}")
+            f"sar={row['sar_graph']} shuffled={row.get(CONTROL_ARM)} fullctx={row['fullctx']} | view_edges={row['n_edges_in_view']}")
 
 
 def predict():
@@ -99,14 +110,15 @@ def predict():
     STATE.rows.clear()
     items = list(STATE.current_cases.items())
     n_firms = len({cc.get("ticker", k) for k, cc in items})
-    with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(ARM_NAMES)} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
+    shuffle = RoleShuffle() if cfg.RUN_SHUFFLED_ROLES else None   # one draw for the whole run
+    with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(arm_names())} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
         with futures.ThreadPoolExecutor(max_workers=cfg.MAX_PREDICT_WORKERS) as ex:
-            futs = {ex.submit(predict_one_ticker, it): it[0] for it in items}
+            futs = {ex.submit(predict_one_ticker, it, shuffle): it[0] for it in items}
             for f in futures.as_completed(futs):
                 st.step(f.result())
     rows = STATE.rows
     acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "plaintext_correct", "analogical_correct", "simple_correct",
-                                                 "sar_correct", "fullctx_correct")}
+                                                 "sar_correct", "shuffled_correct", "fullctx_correct")}
     STATE.summary = {
         "run_id": cfg.RUN_ID, "n_scored": len([r for r in rows if r.get("actual") is not None]),
         "majority_class": STATE.majority_class, "base_rate": STATE.base_rate, "accuracy": acc,
@@ -116,9 +128,11 @@ def predict():
                    "baseline_untyped_vs_analogical": verdict(paired_delta_ci(rows, "analogical", "simple_graph")),
                    "baseline_untyped_vs_plaintext": verdict(paired_delta_ci(rows, "plaintext", "simple_graph")),
                    "H_sar_vs_untyped": verdict(paired_delta_ci(rows, "simple_graph", "sar_graph"))},
+        "control": {"sar_vs_shuffled": verdict(paired_delta_ci(rows, CONTROL_ARM, "sar_graph")),
+                    "action_share": shuffle.share, "seed": shuffle.seed} if shuffle else None,
         "n_firms": len({r["ticker"] for r in rows}),
         "independence_note": independence_note(rows),
-        "leak_rejections": {a: sum(r.get("leak_rejections", {}).get(a, 0) for r in rows) for a in ARM_NAMES},
+        "leak_rejections": {a: sum(r.get("leak_rejections", {}).get(a, 0) for r in rows) for a in arm_names()},
         "usage": USAGE.as_dict(),
     }
     write_json("results.json", {"summary": STATE.summary, "rows": rows})
@@ -126,11 +140,13 @@ def predict():
     checkpoint("predict")
     say(f"\n[run {cfg.RUN_ID}] {STATE.summary['n_scored']} scored | majority '{STATE.majority_class}'")
     for lbl, key in (("majority", "naive_correct"), ("plaintext", "plaintext_correct"), ("analogical", "analogical_correct"),
-                     ("simple", "simple_correct"), ("sar", "sar_correct")):
+                     ("simple", "simple_correct"), ("sar", "sar_correct"), ("shuffled", "shuffled_correct")):
         c, n = acc[key]
         say(f"  {lbl:9s} {c}/{n}" if n else f"  {lbl:9s} n/a")
     for name, v in STATE.summary["ladder"].items():
         say(f"  {name}: {v}")
+    if STATE.summary["control"]:
+        say(f"  secondary control, sar_vs_shuffled: {STATE.summary['control']['sar_vs_shuffled']}")
     if STATE.summary["independence_note"]:
         say("  NOTE: " + STATE.summary["independence_note"])
     USAGE.summary()

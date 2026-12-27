@@ -13,6 +13,9 @@ Four arms differ in tools and role visibility (sar vs untyped is the proposal's 
 * simple_graph -- graph tools, ROLE-BLIND
 * sar_graph    -- graph tools, roles shown ([SITUATION] / [ACTION])
 
+Secondary control, not one of the four arms: shuffled_graph is sar_graph with situation and action
+assigned at random (``shuffle.py``).
+
 Every arm is seeded with (1) the target's own situation and (2) the same K precedent cases.
 """
 from __future__ import annotations
@@ -30,6 +33,7 @@ from .cards import YEAR_RE
 from .case_tools import tool_compare, tool_precedent_cases, tool_precedent_chunks, tool_situation
 from .explore import tool_get_chunks, tool_neighbors, tool_path, tool_precedent_metrics, tool_precedents, tool_scan_entities
 from .prompts import agent_system_prompt
+from .shuffle import RoleShuffle
 
 SEEDED = {
     "plaintext": [("get_chunks", {"query": "revenue results, year-over-year change, growth drivers and outlook",
@@ -38,6 +42,7 @@ SEEDED = {
     "analogical": [("profile", {}), ("analogues", {})],
     "simple_graph": [("situation", {}), ("precedent_cases", {})],
     "sar_graph": [("situation", {}), ("precedent_cases", {})],
+    "shuffled_graph": [("situation", {}), ("precedent_cases", {})],
 }
 
 AGENT_CONFIGS = {
@@ -53,6 +58,8 @@ AGENT_CONFIGS = {
                   "allowed": {"situation", "precedent_cases", "compare", "neighbors", "precedents",
                               "precedent_metrics", "path", "scan_entities"}},
 }
+# secondary control: the SAR arm in every respect except that the roles are random
+AGENT_CONFIGS["shuffled_graph"] = {**AGENT_CONFIGS["sar_graph"], "shuffle_roles": True}
 
 
 # ---------- protocol parsing ----------------------------------------------------------------
@@ -110,10 +117,16 @@ def _is_ladybug(view):
     return not isinstance(view, dict)
 
 
-def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles, allowed, state):
+def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles, allowed, state, shuffle=None):
     if name not in allowed:
         return f"ERROR: tool '{name}' is not available to you. Available: {', '.join(sorted(allowed))}"
+    # these two tools use the typing only to print node types, which would give the true role away
+    hide_kinds = strip_roles or shuffle is not None
     try:
+        if shuffle is not None:
+            if not _is_ladybug(view):
+                raise ValueError("the shuffled-role arm needs a LadybugDB view")
+            view = view.with_shuffle(shuffle)
         if name == "profile":
             from .analogical import tool_profile
             return tool_profile(query_ticker, query_situation_date)
@@ -123,12 +136,12 @@ def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles
                                   sector=kv.get("sector"),
                                   include_own=str(kv.get("include_own", "yes")).lower() not in ("no", "false", "0"), state=state)
         if name == "situation":
-            return tool_situation(query_ticker, query_situation_date, strip_roles)
+            return tool_situation(query_ticker, query_situation_date, strip_roles, shuffle=shuffle)
         if name == "precedent_cases":
             return tool_precedent_cases(query_ticker, query_situation_date, strip_roles,
                                         k=int(kv.get("k", cfg.K_PRECEDENT_CASES)), sector=kv.get("sector"),
                                         include_own=str(kv.get("include_own", "yes")).lower() not in ("no", "false", "0"),
-                                        state=state)
+                                        state=state, shuffle=shuffle)
         if name == "compare":
             return tool_compare(kv.get("metric", ""), query_ticker, query_situation_date, strip_roles, state=state)
         if name == "precedent_chunks":
@@ -140,7 +153,7 @@ def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles
         if name == "scan_entities":
             return (X.tool_scan_entities if lb else tool_scan_entities)(
                 view, contains=kv.get("contains"), sector=kv.get("sector"), kind=kv.get("kind"),
-                limit=int(kv.get("limit", 40)), offset=int(kv.get("offset", 0)), strip_roles=strip_roles)
+                limit=int(kv.get("limit", 40)), offset=int(kv.get("offset", 0)), strip_roles=hide_kinds)
         if name == "get_chunks":
             ck = dict(query=kv.get("query"), ticker=kv.get("ticker"), k=int(kv.get("k", 3)), offset=int(kv.get("offset", 0)),
                       current=str(kv.get("current", "no")).lower() in ("yes", "true", "1"))
@@ -155,7 +168,7 @@ def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles
                 view, kv.get("metric") or kv.get("entity", ""), strip_roles, year=kv.get("year"), sector=kv.get("sector"))
         if name == "precedent_metrics":
             return (X.tool_precedent_metrics if lb else tool_precedent_metrics)(
-                view, contains=kv.get("contains"), sector=kv.get("sector"), limit=int(kv.get("limit", 25)), strip_roles=strip_roles)
+                view, contains=kv.get("contains"), sector=kv.get("sector"), limit=int(kv.get("limit", 25)), strip_roles=hide_kinds)
         if name == "path":
             return (X.tool_path if lb else tool_path)(view, kv.get("from", ""), kv.get("to", ""), strip_roles)
     except Exception as e:
@@ -244,17 +257,19 @@ LEAK_REJECTED = ("REJECTED: this tool output contained a date after T-1, so the 
                  "Nothing from it is shown. Narrow the call or use another tool.")
 
 
-def run_agent(agent_name, view, query_ticker, query_situation_date, category, chat=None, audit=None):
+def run_agent(agent_name, view, query_ticker, query_situation_date, category, chat=None, audit=None, shuffle=None):
     """Returns (decision 'yes'|'no'|None, notes, n_calls). ``chat`` defaults to ``or_chat``.
     ``audit`` (a dict, optional) receives ``leak_rejections``, ``leaks`` [(tool, dates)] and ``grounded``:
     True for a decision that passed the grounding check, False for one converted to an abstention
-    because it failed, None when the agent itself abstained."""
+    because it failed, None when the agent itself abstained. ``shuffle``: the run's ``RoleShuffle``, used
+    only by an arm with ``shuffle_roles``."""
     chat = chat or or_chat
     audit = audit if audit is not None else {}
     audit.setdefault("leak_rejections", 0)
     audit.setdefault("leaks", [])
     audit["grounded"] = None
     agent_cfg = AGENT_CONFIGS[agent_name]
+    shuffle = (shuffle or RoleShuffle()) if agent_cfg.get("shuffle_roles") else None
     sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker)
     max_calls = cfg.AGENT_MAX_TOOL_CALLS
     notes, n_calls, seen, repeat_streak = [], 0, {}, 0
@@ -273,7 +288,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         n_calls += 1
         seen[sig] = n_calls
         out = execute_tool(tool_name, kv, view, query_ticker, query_situation_date, agent_cfg["strip_roles"],
-                           agent_cfg["allowed"], state)
+                           agent_cfg["allowed"], state, shuffle=shuffle)
         out = out if isinstance(out, str) else json.dumps(out)
         # LEAKAGE AUDIT: no tool may serve text dated after T-1. The offending output is withheld
         # (the agent sees a rejection, the call still counts) and the run goes on.

@@ -22,6 +22,7 @@ from ..llm import or_embed
 from ..utils import as_date
 from .explore import (
     chunks_none,
+    kind_label,
     not_found,
     render_chunks,
     render_neighbors,
@@ -66,11 +67,15 @@ def close_all():
 class LadybugView:
     """A point-in-time view: (database, target ticker, T-1). Nothing is materialised."""
 
-    def __init__(self, db_path, query_ticker, query_situation_date, conn=None):
+    def __init__(self, db_path, query_ticker, query_situation_date, conn=None, shuffle=None):
         self.db_path = db_path
         self.query_ticker = query_ticker
         self.qd = as_date(query_situation_date)
         self.conn = conn or get_connection(db_path)
+        self.shuffle = shuffle   # RoleShuffle for the shuffled-role control arm, else None
+
+    def with_shuffle(self, shuffle):
+        return LadybugView(self.db_path, self.query_ticker, self.qd, conn=self.conn, shuffle=shuffle)
 
     def n_edges(self):
         """Number of FACT edges visible at T-1 (the in-memory view's ``len(view["edges"])``)."""
@@ -101,6 +106,14 @@ def _nodes(lv, ids):
 def _sub_view(lv, edges, extra_ids=()):
     ids = {e["u"] for e in edges} | {e["v"] for e in edges} | set(extra_ids)
     return {"nodes": _nodes(lv, ids), "edges": [], "query_ticker": lv.query_ticker}
+
+
+def _typed(lv, view, edges):
+    """What the arm may see of the typing: unchanged, or with shuffled roles for the control arm."""
+    if lv.shuffle is None:
+        return view, edges
+    nodes = {i: ({**d, "kind": kind_label(d.get("kind"), True)}) for i, d in view["nodes"].items()}
+    return {**view, "nodes": nodes}, [lv.shuffle.edge(e, view["nodes"][e["v"]]["name"]) for e in edges]
 
 
 def _visible_names(lv):
@@ -156,7 +169,8 @@ def tool_neighbors(lv, entity, strip_roles, ticker=None, year=None, limit=30, of
     if year:
         extra += " AND substring(f.reference_year, 1, 4) = $year"
     edges = _incident(lv, nid, extra, ticker=ticker or "", year=str(year)[:4] if year else "")
-    return render_neighbors(_sub_view(lv, edges, [nid]), nid, edges, strip_roles, limit=limit, offset=offset)
+    view, edges = _typed(lv, _sub_view(lv, edges, [nid]), edges)
+    return render_neighbors(view, nid, edges, strip_roles, limit=limit, offset=offset)
 
 
 def tool_precedents(lv, metric, strip_roles, year=None, sector=None, limit=25):
@@ -165,7 +179,8 @@ def tool_precedents(lv, metric, strip_roles, year=None, sector=None, limit=25):
         return not_found(_visible_names(lv), metric, "metric")
     edges = _incident(lv, nid, f"AND {_PUBLIC}")
     tickers = {e["properties"].get("ticker") for e in edges}
-    return render_precedents(_sub_view(lv, edges, [nid] + [f"T:{t}" for t in tickers if t]), nid, edges, strip_roles,
+    view, edges = _typed(lv, _sub_view(lv, edges, [nid] + [f"T:{t}" for t in tickers if t]), edges)
+    return render_precedents(view, nid, edges, strip_roles,
                              year=year, sector=sector, limit=limit)
 
 
@@ -202,8 +217,9 @@ def tool_path(lv, entity_a, entity_b, strip_roles, max_hops=4):
     path_ids = [a] + list(res[0]["mids"]) + [b]
     edges = {r["idx"]: _edge(r) for r in lv.q(
         f"MATCH (a:FlatNode)-[f:FACT]->(b:FlatNode) WHERE f.idx IN $idxs RETURN {_FACT_COLS}", idxs=list(res[0]["idxs"]))}
-    hops = [(path_ids[i], path_ids[i + 1], edges[ix]) for i, ix in enumerate(res[0]["idxs"])]
-    return render_path(_sub_view(lv, list(edges.values())), hops, strip_roles)
+    found = [edges[ix] for ix in res[0]["idxs"]]
+    view, found = _typed(lv, _sub_view(lv, found), found)
+    return render_path(view, [(path_ids[i], path_ids[i + 1], e) for i, e in enumerate(found)], strip_roles)
 
 
 def _chunk_dim(lv):
