@@ -8,15 +8,40 @@ random among those whose result was filed after the model-cutoff margin.
 from __future__ import annotations
 
 import calendar
-from collections import defaultdict
+import copy
+import random
+import threading
+from collections import OrderedDict, defaultdict
 from datetime import date, timedelta
 
 from .. import config as cfg
 from ..runtime import log_only
 from ..utils import as_date
-from ..utils import rng as _default_rng
 
 _IDENTITY_SET = False
+CIK_OF: dict[str, str] = {}   # ticker -> CIK of the study firms
+
+
+def sec_unreachable(e):
+    """True if ``e`` means the SEC gave no answer (network, rate limit, server error), which says nothing
+    about the filing. edgartools has already retried by then."""
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        names = {c.__name__ for c in type(e).__mro__}
+        if "TransportError" in names or "HTTPStatusError" in names:
+            code = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
+            return code != 404
+        if isinstance(e, (ConnectionError, TimeoutError)) or type(e).__module__.split(".")[0] in ("httpx", "httpx2", "httpcore", "httpcore2"):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
+def reraise_if_unreachable(e):
+    if sec_unreachable(e):
+        raise e
+
 
 def _edgar():
     """Import edgar tools lazily and set the SEC identity once."""
@@ -31,30 +56,58 @@ def _edgar():
     return edgar
 
 def company(ticker: str):
-    return _edgar().Company(ticker)
+    """By CIK when known: a ticker can be dropped or given to another company after a delisting or rename."""
+    cik = CIK_OF.get(ticker)
+    return _edgar().Company(int(cik) if cik else ticker)
 
 def accession(f):
     return getattr(f, "accession_no", None) or getattr(f, "accession_number", None)
+
+def period_of(f):
+    """Period of report. The company's filing list already has it as ``report_date``; edgartools'
+    ``period_of_report`` downloads the whole submission (often tens of MB) and keeps it in memory."""
+    return as_date(getattr(f, "report_date", None) or f.period_of_report)
+
+
+_REPORTS: OrderedDict[int, tuple] = OrderedDict()   # id(filing) -> (filing, parsed report)
+_REPORTS_LOCK = threading.Lock()
+_MAX_REPORTS = 24
+
+
+def read_report(f):
+    """``f.obj()``, with the last few kept because neighbouring targets and windows share quarters. A copy is
+    read: a Filing holds on to its whole submission, and the plan keeps every Filing of the study."""
+    with _REPORTS_LOCK:
+        if id(f) in _REPORTS:
+            _REPORTS.move_to_end(id(f))
+            return _REPORTS[id(f)][1]
+    rep = copy.copy(f).obj()
+    with _REPORTS_LOCK:
+        _REPORTS[id(f)] = (f, rep)
+        while len(_REPORTS) > _MAX_REPORTS:
+            _REPORTS.popitem(last=False)
+    return rep
+
 
 def get_company_metadata(ticker):
     c = company(ticker)
     md = {"ticker": ticker, "name": None, "industry": None, "fiscal_year_end": None}
     try:
         md["name"] = getattr(c, "name", None)
-    except Exception:
-        pass
+    except Exception as e:
+        reraise_if_unreachable(e)
     for attr in ("industry", "sic_description"):
         try:
             v = getattr(c, attr, None)
             if v:
                 md["industry"] = v
                 break
-        except Exception:
-            pass
+        except Exception as e:
+            reraise_if_unreachable(e)
     try:
         md["fiscal_year_end"] = getattr(c, "fiscal_year_end", None)
-    except Exception:
-        pass
+    except Exception as e:
+        reraise_if_unreachable(e)
     return md
 
 
@@ -93,9 +146,10 @@ def label_and_dedup_filings(filings, fiscal_year_end):
     skipped = 0
     for f in filings:
         try:
-            por = as_date(f.period_of_report)
+            por = period_of(f)
             groups[(fiscal_year_of(por, fiscal_year_end), fiscal_quarter_of(por, fiscal_year_end))].append(f)
         except Exception as e:
+            reraise_if_unreachable(e)
             skipped += 1
             log_only(f" could not label a filing ({accession(f)}): {e} -- skipping")
     if skipped:
@@ -141,7 +195,8 @@ def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_resul
     ``usable(chain) -> (ok, reason)``: with it, the complete quarters are taken in random order and
     the first ``n_targets`` that pass are kept, so the draw is random among usable quarters; each
     quarter that fails is appended to ``rejected`` as {"target_label", "reason"}."""
-    rng = rng or _default_rng()
+    # one generator per firm, so a firm's targets are the same in a trial run and in the full study
+    rng = rng or random.Random(f"{cfg.RANDOM_SEED}:{ticker}")
     lo = min_result_filing_date or cfg.min_result_filing_date()
     hi = max_result_filing_date or cfg.data_freeze_date()
     fye = company_metadata.get("fiscal_year_end") or "1231"

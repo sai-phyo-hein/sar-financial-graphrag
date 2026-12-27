@@ -11,6 +11,8 @@ from sar_financial_graphrag import config as cfg
 from sar_financial_graphrag.graph.registry import new_registries
 from sar_financial_graphrag.state import STATE
 
+from .fake_filings import fake_world  # noqa: F401 -- fixture
+
 
 def fake_embed(names):
     """Deterministic unit vectors; identical strings -> identical vectors, others ~orthogonal."""
@@ -70,6 +72,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setattr(cfg, "OUTPUT_DIR", str(tmp_path / "runs"))
     monkeypatch.setattr("sar_financial_graphrag.extraction.profiles.or_chat", fake_profile_chat)
+    monkeypatch.setattr("sar_financial_graphrag.agents.case_tools.or_embed", lambda texts, category="": fake_embed(texts))
     STATE.reset()
     STATE.registries = new_registries(embed=fake_embed, decide=never_same)
     t1 = date(2025, 8, 1)   # target's T-1

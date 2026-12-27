@@ -8,14 +8,18 @@ from . import config as cfg
 from .build import plan, run_build
 from .checkpoint import restore_cache_from_hf
 from .graph.ladybug_store import connect, resolved_precedents
+from .llm import preflight
 from .measure import run_measure
 from .pipeline import run_all
+from .runtime import StopRun, warn
 
 
 def _apply_common(args):
     from .runtime import set_verbose
     if getattr(args, "tickers", None):
         cfg.use_pilot(args.tickers)
+    if getattr(args, "firms_per_sector", None):
+        cfg.FIRMS_PER_COHORT = args.firms_per_sector
     if getattr(args, "run_id", None):
         cfg.RUN_ID = args.run_id
     if getattr(args, "verbose", False):
@@ -23,7 +27,23 @@ def _apply_common(args):
         set_verbose(True)
 
 
+def _check_settings(cmd):
+    """Fail in seconds on anything that would otherwise surface partway through a long run."""
+    if cmd != "measure" and "@" not in cfg.EDGAR_IDENTITY:
+        raise StopRun("EDGAR_IDENTITY is not set. Put a name and email in .env: EDGAR_IDENTITY=Your Name your@email.com")
+    if cmd != "plan":
+        preflight()
+
+
 def main(argv=None):
+    try:
+        return _main(argv)
+    except StopRun as e:
+        warn(f"STOPPED: {e}")
+        return 1
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser(prog="sar-graphrag", description="Case-centric SAR precedent graph for financial forecasting.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -31,6 +51,8 @@ def main(argv=None):
         p.add_argument("--tickers", help="code check only: pilot3 | pilot20 | comma list instead of the study firms "
                                          "(default: the study firms in STUDY_FIRMS, data/study_firms.csv)")
         p.add_argument("--study-firms", help="study firm list CSV (default: STUDY_FIRMS, data/study_firms.csv)")
+        p.add_argument("--firms-per-sector", type=int, metavar="N",
+                       help="plan N study firms per sector instead of FIRMS_PER_COHORT (15); a trial's work is reused by the full run")
         p.add_argument("--run-id", help="override RUN_ID (artifacts go to OUTPUT_DIR/RUN_ID)")
         p.add_argument("-v", "--verbose", action="store_true", help="enable verbose output")
         return p
@@ -75,6 +97,8 @@ def main(argv=None):
         cfg.RUN_VERIFY = True
     if getattr(args, "fullctx", False):
         cfg.RUN_FULLCTX = True
+    if args.cmd in ("plan", "build", "run", "measure"):
+        _check_settings("plan" if getattr(args, "stop_after", None) == "plan" else args.cmd)
     if args.cmd == "plan":
         plan()
     elif args.cmd == "build":

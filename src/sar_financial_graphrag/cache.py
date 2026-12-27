@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 
 from . import config as cfg
 from .runtime import say
@@ -33,7 +34,7 @@ def cache_set(key: str, value) -> str:
     """Atomic write (temp file + rename): a killed process never leaves a half-written file."""
     os.makedirs(cfg.CACHE_DIR, exist_ok=True)
     p = _cache_path(key)
-    tmp_p = p + ".tmp"
+    tmp_p = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"   # two threads can cache the same text at once
     with open(tmp_p, "w") as f:
         json.dump(value, f)
     os.replace(tmp_p, p)

@@ -9,9 +9,7 @@ be in the store BEFORE any prediction, so cross-ticker retrieval has something t
 """
 from __future__ import annotations
 
-import concurrent.futures as futures
 import os
-import re
 from collections import Counter
 
 from .. import config as cfg
@@ -20,8 +18,18 @@ from ..checkpoint import checkpoint, write_json
 from ..extraction.triples import build_case_text, extract_triples
 from ..graph.case_graph import build_case_graph, project_flat
 from ..graph.quant import augment_cases_with_statement_facts
-from ..runtime import Stage, log_only, say, warn
-from ..sec.filings import form_of, get_company_metadata, get_historical_windows, get_target_chains
+from ..llm import OpenRouterUnavailable
+from ..runtime import Stage, StopRun, log_only, run_parallel, say, warn
+from ..sec.filings import (
+    CIK_OF,
+    form_of,
+    get_company_metadata,
+    get_historical_windows,
+    get_target_chains,
+    read_report,
+    reraise_if_unreachable,
+    sec_unreachable,
+)
 from ..sec.statements import (
     build_sar_texts,
     cap_text,
@@ -33,9 +41,7 @@ from ..state import STATE
 from ..store import (
     add_case,
     add_chunks_for_case,
-    drop_cases_from_other_runs,
-    load_case_store,
-    save_case_store,
+    drop_unpaired,
     sort_stores,
     target_key,
 )
@@ -68,6 +74,9 @@ def plan_ticker(ticker, n_targets=None):
                             "situation_date": as_date(chain["context_filings"][0].filing_date), "rows": rows, "chain": chain})
         return {"ticker": ticker, "targets": targets, "cmeta": cmeta, "fye": fye, "rejected_targets": rejected}
     except Exception as e:
+        if sec_unreachable(e):   # not the firm's fault: replacing it would change the sample
+            raise StopRun(f"the SEC could not be reached while planning {ticker} ({type(e).__name__}: {str(e).strip()[:300]}). "
+                          "Wait 10 minutes and run the same command again.") from e
         return {"ticker": ticker, "error": f"{type(e).__name__}: {e}", "rejected_targets": rejected}
 
 
@@ -100,11 +109,12 @@ def plan(tickers=None):
         if not cfg.DATA_FREEZE_DATE:
             warn("[sampling] DATA_FREEZE_DATE is not set, so it is today: a run on another day can draw other targets. "
                  "Fix the date before the confirmatory run.")
-        from .sampling import load_study_firms, plan_cohorts
+        from .sampling import load_study_ciks, load_study_firms, plan_cohorts
         if not os.path.exists(cfg.STUDY_FIRMS):
             raise FileNotFoundError(f"study firm list {cfg.STUDY_FIRMS} not found: run `sar-graphrag draw-study-firms`, "
                                     "or use --tickers pilot3|pilot20 for a code check")
         cohorts = load_study_firms(cfg.STUDY_FIRMS)
+        CIK_OF.update(load_study_ciks(cfg.STUDY_FIRMS))
         with Stage(f"Planning {len(cohorts)} sector cohort(s) x {cfg.FIRMS_PER_COHORT} firm(s), "
                    f"{cfg.TARGETS_PER_FIRM} target(s) each (EDGAR metadata)"):
             plans, cohort_of, report = plan_cohorts(cohorts, plan_ticker)
@@ -123,6 +133,9 @@ def plan(tickers=None):
                 st.step(f"{t}: " + ("PLAN FAILED" if p.get("error") else
                                     ", ".join(f"FY{tg['target_label'][0]} Q{tg['target_label'][1]}" for tg in p["targets"])))
     print_plan_table(STATE.plans)
+    if not any(p.get("targets") for p in STATE.plans):
+        why = next((p["error"] for p in STATE.plans if p.get("error")), "no firm has enough targets (see sampling.json)")
+        raise StopRun(f"no firm could be planned: {why}")
     return STATE.plans
 
 
@@ -134,6 +147,7 @@ def _attach_result_statements(ticker, situation_date, result_filing_obj, result_
     try:
         txt = clean_statement_text(income_statement_df(result_filing_obj))
     except Exception as e:
+        reraise_if_unreachable(e)
         log_only(f"    {ticker}: result statements unavailable ({e})")
         return
     sd = as_date(situation_date)
@@ -144,7 +158,6 @@ def _attach_result_statements(ticker, situation_date, result_filing_obj, result_
                 c["result_form"] = result_form
                 c["situation_form"] = situation_form
                 c["target_label"] = list(target_label) if target_label else None
-                save_case_store()
                 break
 
 
@@ -172,7 +185,7 @@ def _store_case(case, chain):
     """Put an extracted case in the case store, with the statements that resolved it."""
     ticker, sd = case["ticker"], case["situation_date"]
     add_case(ticker, case["case_text"], case["sit_tr"] + case["act_tr"], case["actual"], sd, case["result_known_date"])
-    _attach_result_statements(ticker, sd, chain["target"].obj(), result_form=form_of(chain["target"]),
+    _attach_result_statements(ticker, sd, read_report(chain["target"]), result_form=form_of(chain["target"]),
                               situation_form=form_of(chain["context_filings"][0]), target_label=chain["target_label"])
 
 
@@ -185,70 +198,105 @@ def _populate_target(ticker, cmeta, tg, log):
     return case
 
 
+# windows looked at beyond N_HISTORICAL_WINDOWS, to replace ones that have no label or can't be read
+_SPARE_WINDOWS = 4
+
+
+def _failed(rep, ticker, what, label, e, log):
+    """Record one failed case. ``retry``: the service was down, so running again will fill the gap."""
+    retry = isinstance(e, OpenRouterUnavailable) or sec_unreachable(e)
+    rep["failed"].append({"what": what, "quarter": list(label), "error": f"{type(e).__name__}: {str(e).strip()[:300]}", "retry": retry})
+    log.append(f"    {ticker}: {what} {label} failed ({type(e).__name__}: {e}) -- skipping it")
+    return retry
+
+
 def populate_one_ticker(p):
     """fetch -> SAR text -> pronouns -> chunk -> extract -> embed -> store, for each of the firm's
-    target cases and up to N_HISTORICAL_WINDOWS resolved historical cases before the earliest target, each
-    built from four quarters like a target (later targets can use earlier, resolved targets as own-history precedents). Returns a log string."""
+    target cases and the N_HISTORICAL_WINDOWS most recent resolved historical cases before the earliest target, each
+    built from four quarters like a target (later targets can use earlier, resolved targets as own-history precedents).
+    Returns {ticker, targets, windows, failed, log}."""
     ticker = p["ticker"]
+    rep = {"ticker": ticker, "targets": 0, "windows": 0, "actuals": [], "failed": [], "log": ""}
     if p.get("error"):
-        return f"===== {ticker}: SKIPPED (plan failed: {p['error']}) ====="
+        rep["failed"].append({"what": "plan", "quarter": [], "error": p["error"], "retry": False})
+        return rep
     log = [f"===== populating {ticker} ====="]
+    cmeta, fye = p["cmeta"], p["fye"]
+    STATE.sector_by_ticker[ticker] = cmeta.get("industry")
+    done = []
+    for tg in p["targets"]:
+        try:
+            done.append((tg, _populate_target(ticker, cmeta, tg, log)))
+        except Exception as e:
+            _failed(rep, ticker, "target", tg["target_label"], e, log)
+    # every target failed: its windows would be paid for and used by nobody
     try:
-        cmeta, fye = p["cmeta"], p["fye"]
-        STATE.sector_by_ticker[ticker] = cmeta.get("industry")
-        done = []
-        for tg in p["targets"]:
-            try:
-                done.append((tg, _populate_target(ticker, cmeta, tg, log)))
-            except Exception as e:
-                log.append(f"    {ticker}: target {tg['target_label']} failed ({type(e).__name__}: {e}) -- skipping it")
-        if not done:
-            raise RuntimeError("no target could be populated")
-        boundary = min(case["situation_date"] for _, case in done)
-
-        for chain in get_historical_windows(ticker, boundary, cfg.N_HISTORICAL_WINDOWS, fye):
-            try:
-                case = _extract_case(ticker, cmeta, chain, require_label=True)
-                if case is None:
-                    log.append(f"    {ticker}: historical window {chain['target_label']} has no label -- skipping it")
-                    continue
-                _store_case(case, chain)
-                log.append(f"    {ticker}: historical case added ({case['situation_date']} -> {case['actual']})")
-            except Exception as e:
-                log.append(f"    {ticker}: a historical window failed ({e}) -- skipping it")
-
-        for tg, case in done:
-            _store_case(case, tg["chain"])
+        chains = get_historical_windows(ticker, min(case["situation_date"] for _, case in done),
+                                        cfg.N_HISTORICAL_WINDOWS + _SPARE_WINDOWS, fye)[::-1] if done else []   # newest first
     except Exception as e:
-        log.append(f"    {ticker}: SKIPPED during populate -- {type(e).__name__}: {e}")
-    return "\n".join(log)
+        _failed(rep, ticker, "historical windows", (), e, log)
+        chains = []
+    taken = 0
+    for chain in chains:
+        if taken >= cfg.N_HISTORICAL_WINDOWS:
+            break
+        try:
+            case = _extract_case(ticker, cmeta, chain, require_label=True)
+            if case is None:
+                log.append(f"    {ticker}: historical window {chain['target_label']} has no label -- trying an older one")
+                continue
+            _store_case(case, chain)
+            taken += 1
+            rep["windows"] += 1
+            log.append(f"    {ticker}: historical case added ({case['situation_date']} -> {case['actual']})")
+        except Exception as e:
+            taken += _failed(rep, ticker, "historical window", chain["target_label"], e, log)   # an outage doesn't change the pick
+    for tg, case in done:
+        try:
+            _store_case(case, tg["chain"])
+            rep["targets"] += 1
+            rep["actuals"].append(str(case["actual"]))
+        except Exception as e:
+            with STATE.current_cases_lock:
+                STATE.current_cases.pop(target_key(ticker, case["situation_date"]), None)
+            _failed(rep, ticker, "target", tg["target_label"], e, log)
+    rep["log"] = "\n".join(log)
+    return rep
 
 
-def _populate_summary(msg):
-    m_t = re.search(r"=====\s*(?:populating\s+)?(\w+)", msg)
-    tk = m_t.group(1) if m_t else "?"
-    if "SKIPPED" in msg:
-        return f"{tk}: SKIPPED ({msg.splitlines()[-1].strip()[:90]})"
-    actuals = re.findall(r"actual=(\w+)", msg)
-    n_hist, n_fail = msg.count("historical case added"), msg.count("historical window failed")
-    return (f"{tk}: {len(actuals)} target(s) actual={'/'.join(actuals) or '?'}, {n_hist} historical case(s)"
-            + (f", {n_fail} window(s) failed" if n_fail else ""))
+def _populate_summary(rep):
+    return (f"{rep['ticker']}: {rep['targets']} target(s) actual={'/'.join(rep['actuals']) or '?'}, {rep['windows']} historical case(s)"
+            + (f", {len(rep['failed'])} FAILED ({rep['failed'][0]['error'][:90]})" if rep["failed"] else ""))
 
 
 def populate(plans=None):
-    """Phase 1, parallel across tickers (I/O bound). Shared stores are lock-guarded."""
+    """Phase 1, parallel across tickers (I/O bound). Shared stores are lock-guarded. Finished work is
+    cached piece by piece. What failed is listed in ``populate.json``; if a service was down, the run stops here,
+    before a graph is built without those cases (ALLOW_INCOMPLETE overrides)."""
     plans = plans if plans is not None else STATE.plans
-    load_case_store()   # resume: reuse precedents already embedded in a prior run
+    for store in (STATE.case_store, STATE.chunk_store, STATE.current_cases):
+        store.clear()
+    reps = []
     with Stage("Populating cases (fetch -> SAR text -> chunk -> extract -> embed)", total=len(plans)) as st:
-        with futures.ThreadPoolExecutor(max_workers=cfg.MAX_POPULATE_WORKERS) as ex:
-            futs = {ex.submit(populate_one_ticker, p): p["ticker"] for p in plans}
-            for f in futures.as_completed(futs):
-                msg = f.result()
-                st.step(_populate_summary(msg), detail=msg)
-    drop_cases_from_other_runs()
+        def _done(rep):
+            reps.append(rep)
+            st.step(_populate_summary(rep), detail=rep.pop("log"))
+        run_parallel(populate_one_ticker, plans, cfg.MAX_POPULATE_WORKERS, _done)
+    drop_unpaired()
     sort_stores()   # threads finish in any order; entity merging and ties depend on case order
     say(f"Case store now holds {len(STATE.case_store)} precedent case(s).")
+    reps.sort(key=lambda x: x["ticker"])
+    path = write_json("populate.json", reps)
     checkpoint("populate")
+    failed = [(x["ticker"], f) for x in reps for f in x["failed"]]
+    for tk, f in failed:
+        warn(f"[populate] {tk}: {f['what']} {f['quarter']} missing: {f['error'][:160]}")
+    retry = sum(f["retry"] for _, f in failed)
+    if retry and not cfg.ALLOW_INCOMPLETE:
+        raise StopRun(f"{retry} case(s) are missing because the SEC or OpenRouter did not answer (list: {path}). Run the same command "
+                      "again: finished work is cached and not paid for twice. ALLOW_INCOMPLETE=true builds without them.")
+    if not STATE.current_cases:
+        raise StopRun(f"no target could be populated, so there is nothing to build (reasons: {path})")
 
 
 # ---------- build ----------------------------------------------------------------------------
@@ -277,8 +325,8 @@ def build_graph():
         write_run(db_path, STATE.case_graph, STATE.unified_graph, STATE.chunk_store, fresh=True)
     except Exception as e:
         raise RuntimeError(f"[ladybug] writing the graph database {db_path} failed ({type(e).__name__}: {e})") from e
+    save_build()   # first: nothing after it may cost the build
     build_quality_report()
-    save_build()
     checkpoint("graph")
     pool_diagnostic()
 
@@ -294,9 +342,7 @@ def build_profiles():
         def _one(c):
             c["profile"] = build_profile(c["ticker"], c["situation_date"], c["triples"])
             return f"{c['ticker']} {c['situation_date']}"
-        with futures.ThreadPoolExecutor(max_workers=cfg.MAX_POPULATE_WORKERS) as ex:
-            for f in futures.as_completed([ex.submit(_one, c) for c in todo]):
-                st.step(f.result())
+        run_parallel(_one, todo, cfg.MAX_POPULATE_WORKERS, st.step)
 
 
 def pool_diagnostic(n=5):

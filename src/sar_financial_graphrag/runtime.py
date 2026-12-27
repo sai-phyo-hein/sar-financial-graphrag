@@ -10,6 +10,7 @@ Long steps report progress, elapsed time and an ETA through ``Stage``.
 """
 from __future__ import annotations
 
+import concurrent.futures as futures
 import io
 import logging
 import sys
@@ -20,6 +21,13 @@ from collections import defaultdict
 from . import config as cfg
 
 BUILD_LOG = io.StringIO()
+
+
+class StopRun(BaseException):
+    """Nothing further can succeed until the user acts (bad key, no credit, model gone, SEC unreachable).
+    Not an ``Exception``, so the handlers that skip one bad filing or agent can't swallow it and let the
+    run go on without data. The CLI prints it and exits with status 1."""
+
 
 class _ConsoleHandler(logging.Handler):
     """Writes to whatever sys.stdout is *right now* (safe across notebook kernel restarts)."""
@@ -66,6 +74,17 @@ def log_only(*args, sep=" ", **_kwargs):
 # ----- API call counters (incremented by OpenRouter client) for the heartbeat -----
 API = {"calls": 0, "inflight": 0}
 API_LOCK = threading.Lock()
+
+def run_parallel(fn, items, max_workers, on_done):
+    """``fn`` over ``items`` in threads. The first error cancels what has not started and is raised."""
+    with futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = [ex.submit(fn, it) for it in items]
+        try:
+            for f in futures.as_completed(futs):
+                on_done(f.result())
+        except BaseException:
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise
 
 def fmt_secs(s):
     s = int(max(0, s))

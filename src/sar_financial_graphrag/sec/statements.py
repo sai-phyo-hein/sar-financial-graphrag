@@ -10,6 +10,7 @@ import re
 from .. import config as cfg
 from ..runtime import log_only
 from ..utils import as_date
+from .filings import read_report, reraise_if_unreachable
 
 _XBRL_METADATA_COLUMNS = {"level", "weight", "abstract", "decimals", "scale",
                             "sign", "preferred_sign", "order", "depth"}
@@ -148,6 +149,7 @@ def revenue_candidates(filing_obj):
     try:
         df = income_statement_df(filing_obj)
     except Exception as e:
+        reraise_if_unreachable(e)
         log_only(f" revenue: no income statement ({e})")
         return None, []
     label_col = find_label_column(df)
@@ -223,16 +225,17 @@ def build_sar_texts(filing_chain, company_metadata):
     situation_parts, action_parts = [], []
     for (fy, q), f in ctx:
         tag = f"FY{fy} Q{q}"
-        fobj = f.obj()
+        fobj = read_report(f)
         block = f"=== {tag} ({as_date(f.filing_date)}) ===\n{clean_statement_text(income_statement_df(fobj))}"
         try:
             block += f"\n\n=== {tag} balance sheet ===\n{clean_statement_text(statement_df(fobj.financials, 'balance_sheet'))}"
         except Exception as e:
+            reraise_if_unreachable(e)
             log_only(f"    {tag} balance sheet unavailable: {e}")
         situation_parts.append(cap_text(block, cfg.MAX_CONTEXT_CHARS))
         action_parts.append(f"=== {tag} MD&A ({as_date(f.filing_date)}) ===\n{extract_mda_text(fobj)}")
     rev_prev, rev_n, rev_next = comparable_revenues(
-        filing_chain["naive_baseline"].obj(), filing_chain["yoy_baseline"].obj(), filing_chain["target"].obj())
+        read_report(filing_chain["naive_baseline"]), read_report(filing_chain["yoy_baseline"]), read_report(filing_chain["target"]))
     return {
         "situation_text": "\n\n".join(situation_parts),
         "action_text": "\n\n".join(action_parts),

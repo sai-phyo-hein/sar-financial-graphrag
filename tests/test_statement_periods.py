@@ -11,7 +11,7 @@ from sar_financial_graphrag.graph.quant import pair_yoy, parse_statement_facts, 
 from sar_financial_graphrag.sec.filings import fiscal_quarter_of, fiscal_year_of
 from sar_financial_graphrag.sec.statements import build_sar_texts, clean_statement_text, comparable_revenues, revenue_value
 from sar_financial_graphrag.state import STATE
-from sar_financial_graphrag.store import drop_cases_from_other_runs
+from sar_financial_graphrag.store import drop_unpaired
 
 REV = "us-gaap_Revenues"
 
@@ -82,8 +82,8 @@ def test_label_and_attributes_run_together_are_split():
     assert t["object"]["label"] == "Metric" and t["properties"]["value"] == "5"
 
 
-def test_cases_of_other_runs_leave_the_pool(world):
+def test_a_case_without_text_leaves_the_pool(world):
     keep = world["cases"][0]
     STATE.chunk_store.append({"ticker": keep["ticker"], "filing_date": keep["situation_date"], "text": "t"})
-    assert drop_cases_from_other_runs() == 3
+    drop_unpaired()
     assert STATE.case_store == [keep]

@@ -1,60 +1,27 @@
-"""Case store and chunk store (in memory on ``STATE``, persisted through the disk cache)."""
+"""Case store and chunk store (in memory on ``STATE``). Everything that costs money to make is cached
+piece by piece (extraction, chunk layouts, embeddings), so a re-run rebuilds both for free."""
 from __future__ import annotations
-
-from datetime import date
 
 import numpy as np
 
 from . import config as cfg
-from .cache import CASE_TEXT_VERSION, cache_get, cache_set
+from .cache import cache_get, cache_set
 from .extraction.chunking import chunk_document_two_stage
 from .llm import or_embed
-from .runtime import say
 from .state import STATE
 from .utils import as_date
 
 
-def case_store_key():
-    return f"case_store_{cfg.CHAT_MODEL}_{cfg.EMBED_MODEL}_v{CASE_TEXT_VERSION}"
-
-def serialize_case(c):
-    return {**c, "situation_date": c["situation_date"].isoformat(),
-            "result_known_date": c["result_known_date"].isoformat(),
-            "embedding": [float(x) for x in c["embedding"]]
-    }
-
-def deserialize_case(d):
-    return {**d, "situation_date": date.fromisoformat(d["situation_date"]),
-            "result_known_date": date.fromisoformat(d["result_known_date"]),
-            "embedding": np.array(d["embedding"], dtype=np.float32)
-    }
-
-def save_case_store():
-    cache_set(case_store_key(), [serialize_case(c) for c in STATE.case_store])
-
-def load_case_store():
-    """Rehydrate the case store from disk if present (lets a fresh process resume)."""
-    cached = cache_get(case_store_key())
-    if not cached:
-        return
-    STATE.case_store.clear()
-    STATE.case_store.extend([deserialize_case(d) for d in cached])
+def drop_unpaired():
+    """Keep only cases that have text chunks, and chunks that belong to a stored case or a target: a case
+    that failed halfway must not reach some arms and not others."""
+    def key(x, d):
+        return x["ticker"], as_date(x[d])
+    with_text = {key(ch, "filing_date") for ch in STATE.chunk_store}
+    STATE.case_store[:] = [c for c in STATE.case_store if key(c, "situation_date") in with_text]
+    wanted = {key(c, "situation_date") for c in [*STATE.case_store, *STATE.current_cases.values()]}
+    STATE.chunk_store[:] = [ch for ch in STATE.chunk_store if key(ch, "filing_date") in wanted]
     STATE.case_outcome_index = None
-    say(f" [cache] rehydrated {len(STATE.case_store)} cases from disk")
-
-def drop_cases_from_other_runs():
-    """Keep only the cases this run populated (those with chunks in memory). The cached store also
-    holds cases of earlier runs with other tickers or targets; left in, they would join the precedent
-    pool and the majority baseline, and the plaintext arm would have no text for them."""
-    here = {(ch["ticker"], as_date(ch["filing_date"])) for ch in STATE.chunk_store}
-    with STATE.case_store_lock:
-        kept = [c for c in STATE.case_store if (c["ticker"], as_date(c["situation_date"])) in here]
-        n = len(STATE.case_store) - len(kept)
-        STATE.case_store[:] = kept
-        STATE.case_outcome_index = None
-    if n:
-        say(f" [cache] left out {n} cached case(s) that are not part of this run")
-    return n
 
 def sort_stores():
     """Order cases, targets and chunks by (ticker, date), so a rebuild gives the same graph."""
@@ -89,7 +56,7 @@ def find_case(ticker, situation_date):
 
 def add_case(ticker, case_text, triples, result,situation_date, result_known_date):
     """Embed case_text and store it with its triples (role-tagged). Skips cases with no result
-    and (ticker, situation_date) pairs already present. Persists after each add. The embedding
+    and (ticker, situation_date) pairs already present. The embedding
     call runs outside the lock; the existence check is repeated inside it."""
     if result is None or case_exists(ticker, situation_date):
         return
@@ -104,7 +71,6 @@ def add_case(ticker, case_text, triples, result,situation_date, result_known_dat
             "embedding": emb
         })
         STATE.case_outcome_index = None
-        save_case_store()
 
 def case_outcome(ticker, filing_date):
     """(ticker, situation_date) -> (result, result_known_date)"""

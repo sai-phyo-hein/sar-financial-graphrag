@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from ..cache import cache_get, cache_set
-from ..llm import or_chat
+from ..llm import OpenRouterBadRequest, or_chat
 from ..runtime import log_only
 
 _ENC = None
@@ -138,7 +138,7 @@ def chunk_document_two_stage(text, cache_key=None):
         try:
             resp, _ = or_chat(CHUNKING_SYSTEM_PROMPT, user, category="chunk", max_tokens=1024)
             ranges = parse_chunk_ranges(resp, len(lines))
-        except Exception as e:
+        except OpenRouterBadRequest as e:   # an outage is raised, so the fallback is never cached for one
             log_only(f"    [chunk] section {si} failed ({e}) -- using whole section as one chunk")
             ranges = [{"start": 1, "end": len(lines)}]
         for r in ranges:

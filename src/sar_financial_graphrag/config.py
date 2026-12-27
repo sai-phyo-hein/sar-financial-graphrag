@@ -182,6 +182,8 @@ def apply_confirmatory():
 MAX_CONTEXT_CHARS = 12000      # cap per text stream fed to the model
 RANDOM_SEED = _env_int("RANDOM_SEED", 42)
 
+# Build the graph even if cases are missing because the SEC or OpenRouter was down during populate.
+ALLOW_INCOMPLETE = _env_bool("ALLOW_INCOMPLETE", False)
 MAX_POPULATE_WORKERS = _env_int("MAX_POPULATE_WORKERS", 4)
 MAX_PREDICT_WORKERS = _env_int("MAX_PREDICT_WORKERS", 4)
 

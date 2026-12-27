@@ -34,8 +34,8 @@ def test_chat_and_judge_send_max_tokens_and_survive_null_content(monkeypatch):
 
 def test_checkpoint_exports_cases_triples_and_registry(world):
     STATE.case_graph = build_case_graph(STATE.case_store, STATE.registries)
-    checkpoint("t")
-    out = os.path.join(cfg.run_dir(), "checkpoints", "t")
+    checkpoint("graph")
+    out = os.path.join(cfg.run_dir(), "checkpoints", "graph")
     assert {"case_store.json", "triples.json", "resolver.json"} <= set(os.listdir(out))
     with open(os.path.join(out, "resolver.json")) as f:
         assert json.load(f)["entity"]["raw_to_canonical"]

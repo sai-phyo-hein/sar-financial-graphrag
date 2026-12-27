@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 
 import numpy as np
@@ -9,7 +10,7 @@ import requests
 
 from . import config as cfg
 from .cache import cache_get, cache_set
-from .runtime import API, API_LOCK, USAGE, warn
+from .runtime import API, API_LOCK, USAGE, StopRun, say, warn
 
 EMBED_BATCH_SIZE = 64    # chunk the input list so one big call can't 400 on size
 
@@ -17,16 +18,26 @@ class OpenRouterBadRequest(RuntimeError):
     """A permanent 4xx (other than 429). Retrying fails identically, so it is raised at once,
     carrying the response body so the real reason is visible."""
 
+class OpenRouterUnavailable(RuntimeError):
+    """Still failing after every retry: the work was not done, and a later run can do it."""
+
+# every further call would fail the same way
+_STOP = {401: "the API key was rejected: check OPENROUTER_API_KEY",
+         402: "the account is out of credit, or the key's limit is reached: add credit",
+         403: "the key may not use this model or provider",
+         404: "the model, or every provider allowed for it, is gone: check the *_MODEL and *_PROVIDER_ONLY settings"}
+
 def _require_key():
     if not cfg.OPENROUTER_API_KEY:
-        raise RuntimeError("OPENROUTER_API_KEY is not set (put it in .env or the environment)")
+        raise StopRun("OPENROUTER_API_KEY is not set (put it in .env or the environment)")
 
-def openrouter_post(path, payload, max_retries=5, base_wait=2, timeout=180):
+def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, timeout=180):
     """POST to /chat/completions or /embeddings.
 
     * 429, 5xx and network errors are TRANSIENT: retried with exponential backoff.
+    * 401, 402, 403 and 404 stop the whole run (StopRun): no later call can succeed either.
     * Any other 4xx is PERMANENT: raised immediately as OpenRouterBadRequest.
-    Raises after exhausting retries rather than returning partial/None.
+    After about two minutes of retries raises OpenRouterUnavailable.
     """
     _require_key()
     headers = {
@@ -47,11 +58,15 @@ def openrouter_post(path, payload, max_retries=5, base_wait=2, timeout=180):
                 with API_LOCK:
                     API["inflight"] -= 1
             if r.status_code == 429:
-                wait = base_wait ** attempt
+                wait = min(max_wait, base_wait ** attempt)
                 warn(f"[openrouter] rate-limited (429) on {path}; waiting {wait}s (attempt {attempt + 1}/{max_retries})")
                 time.sleep(wait)
                 last_err = RuntimeError("429 rate limited")
                 continue
+            moderated = r.status_code == 403 and re.search(r"moderat|flagged", r.text, re.I)   # this input only
+            if r.status_code in _STOP and not moderated:
+                raise StopRun(f"OpenRouter returned {r.status_code} for {payload.get('model')}: {_STOP[r.status_code]}. "
+                              f"Response: {r.text[:300]}")
             if 400 <= r.status_code < 500 and r.status_code != 408:   # 408 = upstream timeout, transient
                 raise OpenRouterBadRequest(
                     f"OpenRouter {path} returned {r.status_code} (permanent, not retried). Response body: {r.text[:500]}"
@@ -65,10 +80,10 @@ def openrouter_post(path, payload, max_retries=5, base_wait=2, timeout=180):
             raise
         except Exception as e:
             last_err = e
-            wait = base_wait ** attempt
+            wait = min(max_wait, base_wait ** attempt)
             warn(f"[openrouter] {path} attempt {attempt+1}/{max_retries} failed ({str(e)[:120]}); waiting {wait}s")
             time.sleep(wait)
-    raise RuntimeError(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
+    raise OpenRouterUnavailable(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
 
 def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None):
     """One chat completion on an explicit model. Returns (text, finish_reason)."""
@@ -103,6 +118,17 @@ def or_judge(system_prompt, user_message, category="judge", max_tokens=1024):
     """Chat on JUDGE_MODEL (no provider pin). Returns the text only."""
     text, _ = chat_model(cfg.JUDGE_MODEL, system_prompt, user_message, category, max_tokens=max_tokens)
     return text
+
+def preflight():
+    """One tiny call to each model a run needs, so a bad key, an empty account or a retired model shows up
+    before the long planning step and not hours later."""
+    chat = {"messages": [{"role": "user", "content": "Reply with OK."}], "max_tokens": 16}
+    for model, provider in dict.fromkeys([(cfg.CHAT_MODEL, repr(cfg.CHAT_PROVIDER)), (cfg.AGENT_MODEL, repr(cfg.AGENT_PROVIDER))]):
+        p = cfg.CHAT_PROVIDER if (model, provider) == (cfg.CHAT_MODEL, repr(cfg.CHAT_PROVIDER)) else cfg.AGENT_PROVIDER
+        openrouter_post("/chat/completions", {"model": model, **chat, **({"provider": p} if p else {})})
+        say(f"[check] {model}: OK")
+    openrouter_post("/embeddings", {"model": cfg.EMBED_MODEL, "input": ["ok"]})
+    say(f"[check] {cfg.EMBED_MODEL}: OK")
 
 def or_embed(texts, category="embed"):
     """Embed strings -> list of L2-normalized numpy vectors (dot == cosine).

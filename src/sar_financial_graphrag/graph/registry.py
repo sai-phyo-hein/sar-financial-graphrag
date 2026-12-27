@@ -6,12 +6,15 @@ need >= 0.999 to auto-merge. Tickers are exact identifiers and never go through 
 """
 from __future__ import annotations
 
+import hashlib
 import re
 
 import numpy as np
 
-from ..llm import or_chat, or_embed
-from ..runtime import log_only
+from .. import config as cfg
+from ..cache import cache_get, cache_set
+from ..llm import OpenRouterBadRequest, or_chat, or_embed
+from ..runtime import warn
 
 HIGH_CONFIDENCE_THRESHOLD = 0.95
 LLM_REFINEMENT_THRESHOLD = 0.65
@@ -71,11 +74,18 @@ def llm_pair_decisions(kind, pairs):
     for start in range(0, len(pairs), LLM_PAIR_BATCH):
         batch = pairs[start:start + LLM_PAIR_BATCH]
         user = "Pairs:\n" + "\n".join(f"{i+1}. A: {a}\n   B: {b}" for i, (a, b) in enumerate(batch))
+        key = "resolve_" + hashlib.sha256(f"{cfg.CHAT_MODEL}\n{REG_PROMPTS[kind]}\n{user}".encode()).hexdigest()
+        hit = cache_get(key)
+        if hit is not None:
+            out.extend((bool(same), side) for same, side in hit)
+            continue
         try:
             resp, _ = or_chat(REG_PROMPTS[kind], user, category="resolve", max_tokens=8 * len(batch) + 32)
-            out.extend(parse_pair_decisions(resp, len(batch)))
-        except Exception as e:
-            log_only(f"    [resolve/{kind}] LLM pass failed ({e}) -- treating batch as DIFFERENT")
+            decided = parse_pair_decisions(resp, len(batch))
+            cache_set(key, decided)
+            out.extend(decided)
+        except OpenRouterBadRequest as e:
+            warn(f"[resolve/{kind}] request rejected ({e}) -- keeping {len(batch)} pair(s) separate")
             out.extend([(False, "B")] * len(batch))
     return out
 
@@ -91,16 +101,18 @@ class Registry:
         self.cache, self.canonical_name = {}, {}
         self.decisions, self.change_log = [], []
         self._alias = {}
+        self._mat, self._filled = None, 0   # self.vecs as one array
         # injectable for tests / offline use
         self._embed = embed or (lambda names: or_embed(names, category="resolve_embed"))
         self._decide = decide or llm_pair_decisions
 
     def __getstate__(self):
         # the embed / decide callables are not saved; a loaded registry uses the live defaults
-        return {k: v for k, v in self.__dict__.items() if k not in ("_embed", "_decide")}
+        return {k: v for k, v in self.__dict__.items() if k not in ("_embed", "_decide", "_mat", "_filled")}
 
     def __setstate__(self, state):
         self.__dict__.update(state)
+        self._mat, self._filled = None, 0
         self._embed = lambda names: or_embed(names, category="resolve_embed")
         self._decide = llm_pair_decisions
 
@@ -112,7 +124,13 @@ class Registry:
     def _nearest(self, v):
         if not self.vecs:
             return None, -1.0
-        sims = np.asarray(self.vecs) @ v
+        n = len(self.vecs)
+        if self._mat is None or len(self._mat) < n:   # grow by doubling: rebuilding it per name is quadratic
+            self._mat, self._filled = np.empty((max(1024, 2 * n), len(v)), dtype=np.float32), 0
+        if self._filled < n:
+            self._mat[self._filled:n] = self.vecs[self._filled:n]
+            self._filled = n
+        sims = self._mat[:n] @ v
         j = int(np.argmax(sims))
         return j, float(sims[j])
 

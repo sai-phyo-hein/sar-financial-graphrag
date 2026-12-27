@@ -23,6 +23,10 @@ from .state import STATE
 _STAGES_DONE: list[str] = []
 
 
+def pushing():
+    return bool(cfg.HF_TOKEN and cfg.HF_REPO_ID)
+
+
 def _dump(dirpath, name, obj):
     with open(os.path.join(dirpath, name), "w") as f:
         json.dump(obj, f, default=str)
@@ -43,13 +47,10 @@ def write_json(name, obj, indent=2):
     STATE.artifacts[name] = path
     return path
 
-def snapshot_artifacts(stage, out):
-    with open(os.path.join(out, "build_log.txt"), "w") as f:
-        f.write(BUILD_LOG.getvalue())
-    if cfg.CACHE_DIR and os.path.isdir(cfg.CACHE_DIR):
-        os.makedirs(os.path.join(out, "cache"), exist_ok=True)
-        with tarfile.open(os.path.join(out, "cache", "concept_cache.tgz"), "w:gz") as tar:
-            tar.add(cfg.CACHE_DIR, arcname="concept_cache")
+_BUILD_STAGES = ("populate", "graph")
+
+
+def _dump_build(out):
     if STATE.plans:
         _dump(out, "plans.json", [{k: v for k, v in p.items() if k not in ("targets", "cmeta")}
                                     | {"cmeta": p.get("cmeta"),
@@ -79,12 +80,23 @@ def snapshot_artifacts(stage, out):
     ug = STATE.unified_graph
     if ug and ug.get("edges"):
         _dump(out, "graph.json", _graph_json(ug))
-        if ug.get("entity_vecs"):
+        if pushing() and ug.get("entity_vecs"):   # build_state.pkl has them
             _dump(out, "graph_embeddings.json", {str(k): [float(x) for x in v] for k, v in ug["entity_vecs"].items()})
         try:
             _dump(out, "connectivity.json", largest_component_fraction(ug))
         except Exception as e:
             log_only(f"[checkpoint] connectivity export failed: {e}")
+
+def snapshot_artifacts(stage, out):
+    with open(os.path.join(out, "build_log.txt"), "w", encoding="utf-8") as f:
+        f.write(BUILD_LOG.getvalue())
+    # the cache (gigabytes on a study run) goes in only to restore it from Hugging Face; here it is on disk already
+    if pushing() and os.path.isdir(cfg.CACHE_DIR):
+        os.makedirs(os.path.join(out, "cache"), exist_ok=True)
+        with tarfile.open(os.path.join(out, "cache", "concept_cache.tgz"), "w:gz") as tar:
+            tar.add(cfg.CACHE_DIR, arcname="concept_cache")
+    if stage in _BUILD_STAGES:   # measuring changes none of this, and the graph snapshot has it
+        _dump_build(out)
     if STATE.verify_report:
         _dump(out, "verification.json", STATE.verify_report)
     for name, path in STATE.artifacts.items():
@@ -109,7 +121,7 @@ def checkpoint(stage):
             snapshot_artifacts(stage, out)
             size_mb = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(out) for f in fs) / 1e6
             say(f" snapshot: {len(os.listdir(out))} files, {size_mb:.1f} MB -> {out}")
-            if cfg.HF_TOKEN and cfg.HF_REPO_ID:
+            if pushing():
                 api = HfApi(token=cfg.HF_TOKEN)
                 api.create_repo(repo_id=cfg.HF_REPO_ID, repo_type=cfg.HF_REPO_TYPE, private=True, exist_ok=True)
                 api.upload_folder(folder_path=out, path_in_repo=f"{cfg.HF_EXPERIMENT_DIR}/{cfg.RUN_ID}",

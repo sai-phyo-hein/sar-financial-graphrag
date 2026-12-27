@@ -142,9 +142,8 @@ historical windows per firm.
 
 A firm's earlier targets are valid own-history precedents for its later targets once their results are public.
 
-**Statistics are not clustered by firm yet.** With several targets per firm the cases aren't independent. The Wilson
-intervals, paired CIs and McNemar test still treat every target as independent, so they are too optimistic. The
-evaluation report, `summary.json` and the console all say so whenever a firm has more than one target.
+With several targets per firm the cases aren't independent. Each paired difference therefore also has a firm-clustered
+interval and p-value; the Wilson intervals and McNemar's test treat every target as independent and are too optimistic.
 
 ## Setup
 
@@ -154,6 +153,25 @@ cp .env.example .env      # set OPENROUTER_API_KEY and EDGAR_IDENTITY
 ```
 
 ## Run
+
+First time, in this order:
+
+```bash
+uv run pytest -q                                   # offline, about a minute
+uv run sar-graphrag plan --firms-per-sector 1      # free: one firm per sector, 5 firms and 20 targets
+uv run sar-graphrag build --firms-per-sector 1     # the trial build
+uv run sar-graphrag measure                        # the arms on that build
+uv run sar-graphrag plan                           # free: check every sector has 15 firms with 4 targets
+uv run sar-graphrag build                          # the study; reuses the trial's extractions
+```
+
+Set `DATA_FREEZE_DATE` in `.env` first and leave it, together with the models, unchanged from the trial to the study.
+
+`build` and `measure` first make one tiny call to every model, so a wrong key, an empty account or a retired model shows up
+in seconds. If the account runs out of credit, a model disappears or the SEC can't be reached, the run stops with the reason.
+If a service was down for only some cases, `build` finishes the others, lists what is missing in
+`runs/<RUN_ID>/populate.json` and stops before the graph. In every case run the same command again: finished work is
+in `concept_cache/`, so don't delete that folder. A filing that can't be read is listed as missing and does not stop the run.
 
 The repo has two halves that run separately. They follow the objectives of the revised proposal:
 
@@ -184,7 +202,7 @@ uv run sar-graphrag ladybug-query runs/<RUN_ID>/case_graph.lbdb MGEE 2025-08-01
 `runs/<RUN_ID>/` as the build it measured. Measuring again overwrites them. The saved build is a pickle, so only load
 builds you made yourself.
 
-Everything expensive (extraction, chunk layouts, embeddings, the case store) is cached in `concept_cache/`, so a
+Everything expensive (extraction, chunk layouts, embeddings, merge decisions, factor profiles) is cached in `concept_cache/`, so a
 re-run after a crash only pays for what's missing. Each stage writes a snapshot to `runs/<RUN_ID>/checkpoints/<stage>/`
 and, when `HF_TOKEN` and `HF_REPO_ID` are set, pushes it to Hugging Face as one commit.
 
@@ -268,6 +286,18 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Extraction check:* triples are judged against the filing text they came from, not against the case text, which is a
     list of the same triples. *Summary:* "supported" now requires McNemar p < 0.05.
   - *Cache:* entries are keyed by model and text version, so a pilot cache is not reused and extraction is paid again.
+- **Third audit (December 2026): running the build.** Nothing here changes a label or fact, but two things change which
+  cases are used:
+  - *Targets* are now drawn with one random generator per firm, so a firm's targets are the same in a trial and in the study.
+  - *Past windows* without a computable label are replaced by the next older one instead of leaving the firm short.
+  - *Downloads and memory:* listing a firm's filings downloaded every full submission just to read its period, and kept it.
+    The period now comes from the filing list, and only the filings that are used are downloaded.
+  - *Speed:* the whole case store was rewritten to disk twice per case. It is no longer written at all: its parts were already
+    cached. The entity registry no longer copies all its vectors for every name.
+  - *Failures* stop the run or are listed, never skipped quietly (see "Run"). An SEC outage while planning no longer swaps a firm
+    for a reserve, and an outage no longer stores unresolved or unsplit text in the cache.
+  - *Firms* are looked up by CIK, because a ticker can be dropped or reused after a delisting.
+  - *Disk:* local snapshots no longer hold a copy of the cache (Hugging Face uploads still do).
 - **Second audit (December 2026).** Changes that alter labels, facts or scoring:
   - *Bank revenue:* the label used a bank's fee income (`RevenueFromContractWithCustomer...`) as its revenue. Order now: a
     total line (`Revenues`, ...), then contract revenue, and for banks net interest income. Figures of different kinds

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from ..cache import cache_get, cache_set
-from ..llm import or_chat
+from ..llm import OpenRouterBadRequest, or_chat
 from ..runtime import log_only
 from ..sec.filings import format_company_metadata
 
@@ -77,7 +77,7 @@ def apply_replacements(lines, instructions):
 
 
 def resolve_pronouns(text, company_metadata, cache_key=None):
-    """Falls back to the original text on any failure. Cached."""
+    """Falls back to the original text if the model rejects the request. Cached."""
     if not text or not text.strip():
         return text
     if cache_key is not None:
@@ -97,6 +97,6 @@ def resolve_pronouns(text, company_metadata, cache_key=None):
         if cache_key is not None:
             cache_set(cache_key, {"text": resolved})
         return resolved
-    except Exception as e:
+    except OpenRouterBadRequest as e:   # an outage is raised: the case is then redone, not stored unresolved
         log_only(f"    pronoun resolution failed ({e}) -- using original text")
         return text

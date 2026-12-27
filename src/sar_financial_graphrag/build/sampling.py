@@ -27,7 +27,7 @@ STUDY_COLUMNS = ("ticker", "company", "sector", "sub_industry", "cik", "draw_ran
 
 
 def _read_rows(path):
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     if not rows:
         raise ValueError(f"{path}: empty file")
@@ -40,22 +40,26 @@ def target_usable(chain):
     measured comparably. Only WHETHER the label exists is checked -- the revenue values and the
     outcome are discarded here, so they never influence which firms or quarters are picked, and
     nothing of them is logged or reaches the agents. Returns (ok, reason)."""
+    from ..sec.filings import read_report, reraise_if_unreachable
     from ..sec.statements import clean_statement_text, comparable_revenues, extract_mda_text, income_statement_df
     for (fy, q), f in zip(chain["context_labels"], chain["context_filings"]):
         tag = f"FY{fy} Q{q}"
         try:
-            fobj = f.obj()
+            fobj = read_report(f)
             if not clean_statement_text(income_statement_df(fobj)).strip():
                 return False, f"context {tag}: empty income statement"
         except Exception as e:
+            reraise_if_unreachable(e)
             return False, f"context {tag}: no income statement ({type(e).__name__})"
         try:
             extract_mda_text(fobj)
         except Exception as e:
+            reraise_if_unreachable(e)
             return False, f"context {tag}: no MD&A text ({type(e).__name__})"
     try:
-        revs = comparable_revenues(chain["naive_baseline"].obj(), chain["yoy_baseline"].obj(), chain["target"].obj())
+        revs = comparable_revenues(read_report(chain["naive_baseline"]), read_report(chain["yoy_baseline"]), read_report(chain["target"]))
     except Exception as e:
+        reraise_if_unreachable(e)
         return False, f"label: revenue unreadable ({type(e).__name__})"
     missing = [name for name, v in zip(("T-8", "T-4", "T"), revs) if v is None]
     del revs
@@ -136,7 +140,7 @@ def draw_study_firms(universe_path, sectors, per_cohort=None, seed=None, exclude
 def write_study_firms(path, rows):
     import os
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=STUDY_COLUMNS, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
@@ -160,3 +164,8 @@ def load_study_firms(path):
         if t and t not in out[r["sector"].strip()]:
             out[r["sector"].strip()].append(t)
     return out
+
+
+def load_study_ciks(path):
+    """{ticker: CIK} for the rows that have one."""
+    return {r["ticker"].strip().upper(): r["cik"].strip() for r in _read_rows(path) if (r.get("cik") or "").strip()}
