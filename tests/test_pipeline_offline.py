@@ -10,7 +10,7 @@ from sar_financial_graphrag.state import STATE
 
 
 def test_build_graph_writes_artifacts_and_ladybug(world):
-    build.build_graph(ladybug=True)
+    build.build_graph()
     measure.graph_report(draw=True)
     rd = cfg.run_dir()
     for f in ("case_schema.png", "case_schema.json", "network_schema.png", "network_schema.json", "case_graph.lbdb"):
@@ -20,12 +20,11 @@ def test_build_graph_writes_artifacts_and_ladybug(world):
     assert STATE.unified_graph["edges"]
 
 
-@pytest.mark.parametrize("backend", ["ladybug", "memory"])
-def test_predict_with_scripted_model(world, monkeypatch, backend):
-    monkeypatch.setattr(cfg, "GRAPH_BACKEND", backend)
-    build.build_graph(ladybug=backend == "ladybug")
+def test_predict_with_scripted_model(world, monkeypatch):
+    from sar_financial_graphrag.agents.explore_ladybug import LadybugView
+    build.build_graph()
     view = backtest.agent_view("TGT", world["t1"])
-    assert isinstance(view, dict) == (backend == "memory")
+    assert isinstance(view, LadybugView) and os.path.exists(view.db_path)
 
     def fake_chat(system, user, category, max_tokens=0):
         if "Tool result:" in user:
@@ -43,7 +42,7 @@ def test_predict_with_scripted_model(world, monkeypatch, backend):
 def test_measure_runs_from_a_saved_build_in_a_fresh_state(world, monkeypatch):
     """Build, wipe memory, then measure from what build saved on disk (as `sar-graphrag measure` does)."""
     from sar_financial_graphrag.agents.explore_ladybug import close_all
-    build.build_graph(ladybug=True)
+    build.build_graph()
     run_id = cfg.RUN_ID
     n_cases, n_targets = len(STATE.case_store), len(STATE.current_cases)
     STATE.reset()
@@ -72,7 +71,7 @@ def test_several_targets_per_firm(world, monkeypatch):
         STATE.current_cases[f"BBB@{c['situation_date']}"] = {
             "ticker": "BBB", "case_text": c["case_text"], "sit_tr": [c["triples"][0]], "act_tr": c["triples"][1:],
             "situation_date": c["situation_date"], "result_known_date": c["result_known_date"], "actual": c["result"]}
-    build.build_graph(ladybug=True)
+    build.build_graph()
 
     def fake_chat(system, user, category, max_tokens=0):
         if "Tool result:" in user:
@@ -86,3 +85,28 @@ def test_several_targets_per_firm(world, monkeypatch):
     assert "NOT clustered by firm" in STATE.summary["independence_note"]
     # targets' own outcomes never feed the majority baseline: only AAA's historical "yes" remains
     assert STATE.majority_class == "yes" and STATE.base_rate == 1.0
+
+
+def test_ladybug_is_required_and_on_disk(world, monkeypatch):
+    """The build always writes a LadybugDB file; without it the agents refuse to run (no in-memory
+    fallback), and the database can't be put in memory."""
+    import shutil
+
+    from sar_financial_graphrag.agents.explore_ladybug import close_all
+    from sar_financial_graphrag.build.bundle import load_build
+    from sar_financial_graphrag.graph.ladybug_store import connect, default_db_path
+    build.build_graph()
+    db = default_db_path()
+    assert os.path.exists(db) and not hasattr(cfg, "GRAPH_BACKEND")
+    close_all()
+    shutil.rmtree(db) if os.path.isdir(db) else os.remove(db)
+    with pytest.raises(FileNotFoundError, match="LadybugDB"):
+        backtest.agent_view("TGT", world["t1"])
+    with pytest.raises(FileNotFoundError, match="LadybugDB"):
+        load_build(cfg.RUN_ID)
+    for bad in ("", ":memory:", " :MEMORY: "):
+        with pytest.raises(ValueError, match="file on disk"):
+            connect(bad)
+    monkeypatch.setattr(cfg, "LADYBUG_DB_PATH", ":memory:")
+    with pytest.raises(ValueError, match="file on disk"):
+        default_db_path()

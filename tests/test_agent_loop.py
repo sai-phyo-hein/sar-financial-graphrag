@@ -1,6 +1,7 @@
+from sar_financial_graphrag.agents.explore_ladybug import LadybugView, close_all
 from sar_financial_graphrag.agents.loop import run_agent
 from sar_financial_graphrag.graph.case_graph import build_case_graph, project_flat
-from sar_financial_graphrag.graph.flat import point_in_time_view
+from sar_financial_graphrag.graph.ladybug_store import default_db_path, write_run
 from sar_financial_graphrag.state import STATE
 
 
@@ -22,7 +23,9 @@ class ScriptedChat:
 def _setup(world):
     STATE.case_graph = build_case_graph(STATE.case_store, STATE.registries)
     STATE.unified_graph = project_flat(STATE.case_graph)
-    return point_in_time_view(STATE.unified_graph, "TGT", world["t1"])
+    close_all()
+    write_run(default_db_path(), STATE.case_graph, STATE.unified_graph, STATE.chunk_store, fresh=True)
+    return LadybugView(default_db_path(), "TGT", world["t1"])
 
 
 def test_sar_agent_is_seeded_and_grounded(world):

@@ -90,6 +90,10 @@ def load_build(run_id=None, path=None):
     STATE.case_graph, STATE.unified_graph = data["case_graph"], data["unified_graph"]
     STATE.plans = data.get("plans") or []
     STATE.cohorts.update(data.get("cohorts") or {})
+    from ..graph.ladybug_store import default_db_path
+    if not os.path.exists(default_db_path()):
+        raise FileNotFoundError(f"build {data['run_id']} has no LadybugDB file at {default_db_path()}: "
+                                "the agents need it -- rebuild with `sar-graphrag build`")
     say(f"[measure] loaded build {data['run_id']} (saved {data['saved_at']}): {len(STATE.case_store)} cases, "
         f"{len(STATE.current_cases)} targets, {len(STATE.chunk_store)} chunks")
     return data

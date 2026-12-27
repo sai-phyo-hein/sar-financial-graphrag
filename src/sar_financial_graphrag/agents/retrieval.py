@@ -51,14 +51,14 @@ def retrieve_precedent_cases_embedding(query_ticker, query_situation_date, k=Non
 
 
 def ladybug_db():
-    """The LadybugDB file the agents query, or None when GRAPH_BACKEND=memory or it isn't built."""
+    """The LadybugDB file the agents query. It is required: raises if this run has none."""
     import os
 
     from ..graph.ladybug_store import default_db_path
-    if cfg.GRAPH_BACKEND != "ladybug":
-        return None
     p = default_db_path()
-    return p if os.path.exists(p) else None
+    if not os.path.exists(p):
+        raise FileNotFoundError(f"no LadybugDB file at {p}: run `sar-graphrag build` for this RUN_ID first")
+    return p
 
 
 def _retrieve_ladybug(db_path, query_ticker, query_situation_date, k, sector, include_own):
@@ -81,15 +81,20 @@ def _retrieve_ladybug(db_path, query_ticker, query_situation_date, k, sector, in
 
 
 def retrieve_precedent_cases(query_ticker, query_situation_date, k=None, sector=None, include_own=True):
-    """Top-k resolved cases by META-PATH overlap on the point-in-time case view. [(score, case)]
-    With GRAPH_BACKEND=ladybug the meta-path matches and the text cosine come from Cypher queries."""
+    """Top-k resolved cases by META-PATH overlap at T-1. [(score, case)]
+    The meta-path matches and the text cosine come from Cypher queries on the LadybugDB file. When the
+    target case isn't in the database, falls back to plain embedding similarity."""
     k = cfg.K_PRECEDENT_CASES if k is None else k
-    db = ladybug_db()
-    if db is not None:
-        out = _retrieve_ladybug(db, query_ticker, query_situation_date, k, sector, include_own)
-        if out is not None:
-            return out
-        return retrieve_precedent_cases_embedding(query_ticker, query_situation_date, k=k, sector=sector, include_own=include_own)
+    out = _retrieve_ladybug(ladybug_db(), query_ticker, query_situation_date, k, sector, include_own)
+    if out is not None:
+        return out
+    return retrieve_precedent_cases_embedding(query_ticker, query_situation_date, k=k, sector=sector, include_own=include_own)
+
+
+def retrieve_precedent_cases_memory(query_ticker, query_situation_date, k=None, sector=None, include_own=True):
+    """Reference implementation on the in-memory case graph. No run uses it: the tests compare the
+    LadybugDB retrieval against it on the same cases."""
+    k = cfg.K_PRECEDENT_CASES if k is None else k
     cg = STATE.case_graph
     if cg is None:
         return retrieve_precedent_cases_embedding(query_ticker, query_situation_date, k=k, sector=sector, include_own=include_own)

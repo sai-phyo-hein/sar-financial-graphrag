@@ -1,13 +1,15 @@
-"""The Cypher (LadybugDB) agent tools must print exactly what the in-memory tools print, keep the
-T-1 clamp, and keep the role-blind arm role-blind."""
+"""The Cypher (LadybugDB) agent tools must print exactly what the in-memory reference tools print, keep
+the T-1 clamp, and keep the role-blind arm role-blind. The in-memory versions are not a run option:
+LadybugDB is required and every run queries its file; they exist only as the reference these tests
+compare against."""
 from datetime import date
 
 import pytest
 
-from sar_financial_graphrag import config as cfg
+from sar_financial_graphrag.agents import case_tools
 from sar_financial_graphrag.agents import explore_ladybug as lbt
 from sar_financial_graphrag.agents.loop import execute_tool, run_agent
-from sar_financial_graphrag.agents.retrieval import retrieve_precedent_cases
+from sar_financial_graphrag.agents.retrieval import retrieve_precedent_cases, retrieve_precedent_cases_memory
 from sar_financial_graphrag.graph.case_graph import build_case_graph, project_flat
 from sar_financial_graphrag.graph.flat import point_in_time_view
 from sar_financial_graphrag.graph.ladybug_store import default_db_path, write_run
@@ -105,9 +107,7 @@ def test_role_blind_arm_on_ladybug(both, world):
 
 
 def test_metapath_retrieval_matches(both, world, monkeypatch):
-    monkeypatch.setattr(cfg, "GRAPH_BACKEND", "memory")
-    a = retrieve_precedent_cases("TGT", world["t1"])
-    monkeypatch.setattr(cfg, "GRAPH_BACKEND", "ladybug")
+    a = retrieve_precedent_cases_memory("TGT", world["t1"])
     b = retrieve_precedent_cases("TGT", world["t1"])
     assert [(c["ticker"], str(c["situation_date"])) for _, c in a] == [(c["ticker"], str(c["situation_date"])) for _, c in b]
     assert [round(s, 6) for s, _ in a] == [round(s, 6) for s, _ in b]
@@ -116,11 +116,10 @@ def test_metapath_retrieval_matches(both, world, monkeypatch):
 
 
 def test_precedent_chunks_match(both, world, monkeypatch):
-    from sar_financial_graphrag.agents.case_tools import tool_precedent_chunks
-    monkeypatch.setattr(cfg, "GRAPH_BACKEND", "memory")
-    a = tool_precedent_chunks("revenue", "TGT", world["t1"])
-    monkeypatch.setattr(cfg, "GRAPH_BACKEND", "ladybug")
-    assert tool_precedent_chunks("revenue", "TGT", world["t1"]) == a
+    b = case_tools.tool_precedent_chunks("revenue", "TGT", world["t1"])
+    monkeypatch.setattr(case_tools, "retrieve_precedent_cases", retrieve_precedent_cases_memory)
+    monkeypatch.setattr(case_tools, "rank_case_chunks", case_tools.rank_case_chunks_memory)
+    assert case_tools.tool_precedent_chunks("revenue", "TGT", world["t1"]) == b
 
 
 def test_edge_count_matches(both):

@@ -29,14 +29,16 @@ Case    -CITES->     Entity        qualitative situation facts
 * outcome visible only if result_known_date <= T-1
 ```
 
-The graph is built in memory, then written to **LadybugDB** (the embedded Cypher graph DB installed by
-`uv add ladybug`) at `runs/<RUN_ID>/case_graph.lbdb`. `Case` is a reserved word in Cypher, so the node table is
+The graph is assembled in Python, then written to **LadybugDB** (the embedded Cypher graph DB installed by
+`uv add ladybug`) as a file on disk, `runs/<RUN_ID>/case_graph.lbdb` (or `LADYBUG_DB_PATH`). LadybugDB is required:
+the build stops if the file can't be written, `measure` refuses a build without it, and an empty path or
+`:memory:` is rejected, so the database is never held in memory. `Case` is a reserved word in Cypher, so the node table is
 called `SarCase`. The file holds three things: the case graph above, the flat `(FlatNode)-[:FACT]->(FlatNode)`
 projection the exploration tools walk, and the text chunks with their embeddings (`Chunk`).
 
-### Where the agent tools search (`GRAPH_BACKEND`)
+### Where the agent tools search
 
-By default (`GRAPH_BACKEND=ladybug`) the agent tools are answered by **fixed Cypher queries** on that file
+The agent tools are answered by **fixed Cypher queries** on that file
 (`agents/explore_ladybug.py`). Tool names, arguments and output text are unchanged, so prompts are unchanged:
 
 | tool | what the database does |
@@ -51,8 +53,8 @@ Every query applies the point-in-time rule itself: a fact is visible only if `fi
 is returned only if `result_known_date <= T-1`. The role-blind arm still never sees roles (the shared output code
 drops them). The agents never write their own Cypher, so they can't query past the cutoff.
 
-`GRAPH_BACKEND=memory` runs the original Python versions on the in-memory graph, so both can be run on the same
-cases. `tests/test_ladybug_tools.py` checks that both print identical text for every tool (for `path`, the same hop
+There is no other backend. The original Python versions of the tools are kept only as a test reference:
+`tests/test_ladybug_tools.py` checks that the Cypher tools print identical text to them for every tool (for `path`, the same hop
 count: when two shortest routes tie, the database may pick the other one). Chunk ranking uses cosine in the
 database and dot product in memory; they agree because the embeddings are unit-length.
 
@@ -97,17 +99,35 @@ facts) instead of an earnings-call transcript, and the output is one line per fa
 
 ## Sampling
 
-- **Pilot** (default, `SAMPLING=pilot`): the hand-picked `PILOT_TICKERS`, `TARGETS_PER_FIRM` target(s) each (1).
-- **Confirmatory** (`--confirmatory`, or `SAMPLING=cohorts`): 5 sector cohorts x 15 firms drawn at random within
-  sector from `COHORT_UNIVERSE`, a CSV of small-cap firms you provide (`ticker`, and ideally `sector`; without it the
-  sector is EDGAR's industry description). Each firm gets 4 target quarters drawn at random among those whose result
-  was filed between cutoff + margin and `DATA_FREEZE_DATE`, so targets are scattered in calendar time, plus 4
-  historical windows. A firm that can't supply 4 complete targets is replaced by the next random firm in its sector.
-  `runs/<RUN_ID>/sampling.json` lists the cohorts, the replaced firms and the targets per calendar quarter.
+Two files in `data/`:
+
+- `sp600_universe.csv`: the S&P SmallCap 600 universe (598 firms; ticker, GICS sector and sub-industry, company,
+  CIK, how the sector was sourced, and whether the firm has since left the index).
+- `study_firms.csv`: **the firms the study runs on.** 5 sectors x 15 `primary` firms drawn at random within sector
+  from the universe (seed `RANDOM_SEED`=42), followed in each sector by every other firm of that sector as a
+  `reserve`, in random order (`draw_rank`). Firms that have left the index are not drawn.
+
+The sectors of the current draw are **provisional**: Financials, Industrials, Consumer Discretionary, Health Care
+and Information Technology (the five largest in the universe). To change them, redraw the file:
 
 ```bash
-uv run sar-graphrag build --confirmatory --universe smallcaps.csv
+uv run sar-graphrag draw-study-firms --sectors "Financials;Industrials;Consumer Discretionary;Health Care;Information Technology"
 ```
+
+A study run (the default) plans the firms sector by sector in `draw_rank` order. Each firm needs 4 target quarters
+whose result was filed between cutoff + margin and `DATA_FREEZE_DATE`, drawn at random so targets are scattered in
+calendar time, plus 4 historical windows. A primary firm that can't supply 4 complete targets is replaced by the
+next reserve of its sector. Whether a firm has enough targets is only known once EDGAR is queried, so the replacements
+happen at plan time; `runs/<RUN_ID>/sampling.json` lists the cohorts, the replaced firms and the targets per
+calendar quarter.
+
+```bash
+uv run sar-graphrag build                          # the study firms in data/study_firms.csv
+```
+
+`pilot3` and `pilot20` were the code check and the proof of concept for the proposal, not study data. They run
+only when asked for, with `--tickers pilot3|pilot20|A,B,C` (or `TICKERS=`), and then default to 1 target and 3
+historical windows per firm.
 
 A firm's earlier targets are valid own-history precedents for its later targets once their results are public.
 
@@ -137,14 +157,14 @@ The agents (`agents/`) are part of the system, the forecaster under test. The po
 and the grounding check (O5 and hallucination control) run inside the agent loop on every call, so they come with the
 system rather than being a separate measurement. The step that runs the agents over the targets and scores them is
 measurement. You build once, which is the expensive part, and can measure as often as you like, for example after
-changing a prompt or switching `GRAPH_BACKEND`.
+changing a prompt.
 
 ```bash
 uv run sar-graphrag plan --tickers pilot3          # EDGAR coverage table only, no LLM calls
 uv run sar-graphrag build --tickers pilot3         # build only; prints the RUN_ID it saved
 uv run sar-graphrag measure                        # measure the most recent saved build
 uv run sar-graphrag measure --run-id <RUN_ID> --verify   # a specific build, plus the extraction check
-uv run sar-graphrag run                            # build then measure in one go (20-ticker pilot)
+uv run sar-graphrag run                            # build then measure the study firms in one go
 uv run sar-graphrag restore-cache run20260919_183419   # reuse a previous run's extraction cache from HF
 uv run sar-graphrag ladybug-query runs/<RUN_ID>/case_graph.lbdb MGEE 2025-08-01
 ```
@@ -163,7 +183,7 @@ From Python or a notebook:
 from sar_financial_graphrag import build, measure, config as cfg
 from sar_financial_graphrag.state import STATE
 
-cfg.PILOT_TICKERS = ["PFS", "FHB", "BOH"]
+cfg.use_pilot("pilot3")          # a code check; leave it out for the study firms
 build.plan(); build.populate(); build.build_graph()      # saves the build
 
 # later, maybe in another session:

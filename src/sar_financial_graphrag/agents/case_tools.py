@@ -76,6 +76,19 @@ def tool_compare(metric, query_ticker, query_situation_date, strip_roles, state=
     return "\n".join(lines)
 
 
+def rank_case_chunks(ticker, situation_date, qv, per_case):
+    """A precedent case's chunks ranked by cosine to ``qv``, from the LadybugDB file."""
+    from .explore_ladybug import case_chunks, get_connection
+    return case_chunks(get_connection(ladybug_db()), ticker, situation_date, qv, per_case)
+
+
+def rank_case_chunks_memory(ticker, situation_date, qv, per_case):
+    """Reference implementation on the in-memory chunk store (tests only)."""
+    pool = [ch for ch in STATE.chunk_store
+            if ch["ticker"] == ticker and ch.get("filing_date") is not None and as_date(ch["filing_date"]) == situation_date]
+    return sorted(pool, key=lambda ch: -float(np.dot(qv, ch["vec"])))[:per_case]
+
+
 def tool_precedent_chunks(query, query_ticker, query_situation_date, k_cases=None, per_case=None, state=None):
     """Plaintext arm: the SAME precedent cases delivered as source text, each tagged with its outcome."""
     k_cases = cfg.K_PRECEDENT_CASES if k_cases is None else k_cases
@@ -89,16 +102,9 @@ def tool_precedent_chunks(query, query_ticker, query_situation_date, k_cases=Non
     tally = Counter(c["result"] for _, c in hits)
     lines = [f"{len(hits)} most similar resolved cases (yes={tally.get('yes', 0)} no={tally.get('no', 0)}); "
              f"{per_case} chunk(s) each for '{query}':"]
-    db = ladybug_db()
     for sim, c in hits:
         sd = as_date(c["situation_date"])
-        if db is not None:
-            from .explore_ladybug import case_chunks, get_connection
-            ranked = case_chunks(get_connection(db), c["ticker"], sd, qv, per_case)
-        else:
-            pool = [ch for ch in STATE.chunk_store
-                    if ch["ticker"] == c["ticker"] and ch.get("filing_date") is not None and as_date(ch["filing_date"]) == sd]
-            ranked = sorted(pool, key=lambda ch: -float(np.dot(qv, ch["vec"])))[:per_case]
+        ranked = rank_case_chunks(c["ticker"], sd, qv, per_case)
         own = " (target's own earlier window)" if c["ticker"] == query_ticker else ""
         lines.append(f"--- {c['ticker']}{own} | filed {sd} | similarity={sim:.2f} | OUTCOME = {c['result']}")
         if not ranked:

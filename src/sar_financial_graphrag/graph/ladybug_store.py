@@ -91,8 +91,19 @@ def _str_or_none(x):
     return None if x in (None, "") else str(x)
 
 
+def check_file_path(db_path):
+    """The database must be a file on disk: an empty path or ``:memory:`` would open LadybugDB's
+    in-memory mode, which this package never uses."""
+    p = (db_path or "").strip() if isinstance(db_path, str) else db_path
+    if not p or str(p).strip().lower() == ":memory:":
+        raise ValueError(f"LadybugDB must be a file on disk, got {db_path!r}: set LADYBUG_DB_PATH to a file path "
+                         "or leave it unset for OUTPUT_DIR/RUN_ID/case_graph.lbdb")
+    return str(p)
+
+
 def connect(db_path, fresh=False):
-    """Open (or create) a database; ``fresh=True`` deletes an existing one first."""
+    """Open (or create) the database file; ``fresh=True`` deletes an existing one first."""
+    db_path = check_file_path(db_path)
     lb = _ladybug()
     if fresh:
         for p in (db_path, db_path + ".wal", db_path + ".shadow"):
@@ -324,4 +335,6 @@ def shared_metric_sign_matches(conn, target_case_id, t_minus_1):
 
 def default_db_path():
     from .. import config as cfg
-    return cfg.LADYBUG_DB_PATH or os.path.join(cfg.run_dir(), "case_graph.lbdb")
+    if (cfg.LADYBUG_DB_PATH or "").strip():
+        return check_file_path(cfg.LADYBUG_DB_PATH)
+    return os.path.join(cfg.run_dir(), "case_graph.lbdb")

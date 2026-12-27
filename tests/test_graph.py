@@ -1,4 +1,4 @@
-from sar_financial_graphrag.agents.retrieval import retrieve_precedent_cases
+from sar_financial_graphrag.agents.retrieval import retrieve_precedent_cases_memory
 from sar_financial_graphrag.graph.case_graph import build_case_graph, case_id, case_view, metapath_precedents, project_flat
 from sar_financial_graphrag.graph.flat import largest_component_fraction, point_in_time_view
 from sar_financial_graphrag.state import STATE
@@ -37,7 +37,7 @@ def test_metapath_prefers_same_sign_same_action(world):
     ranked = metapath_precedents(cv, case_id("TGT", world["t1"]), k=5)
     assert [cv["nodes"][cid]["ticker"] for _, cid, _ in ranked][0] == "AAA"
     assert all(cv["nodes"][cid].get("outcome_public") for _, cid, _ in ranked)
-    hits = retrieve_precedent_cases("TGT", world["t1"])
+    hits = retrieve_precedent_cases_memory("TGT", world["t1"])
     assert hits[0][1]["ticker"] == "AAA" and "_metapath" in hits[0][1]
 
 

@@ -26,16 +26,10 @@ ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
 
 
 def agent_view(ticker, situation_date):
-    """What the agent tools search: a LadybugDB point-in-time view (GRAPH_BACKEND=ladybug), or
-    the in-memory dict view (GRAPH_BACKEND=memory)."""
+    """What the agent tools search: a point-in-time view of the run's LadybugDB file (required)."""
+    from ..agents.explore_ladybug import LadybugView
     from ..agents.retrieval import ladybug_db
-    db = ladybug_db()
-    if db is not None:
-        from ..agents.explore_ladybug import LadybugView
-        return LadybugView(db, ticker, situation_date)
-    if cfg.GRAPH_BACKEND == "ladybug":
-        warn("[ladybug] no graph database for this run -- agents fall back to the in-memory graph")
-    return point_in_time_view(STATE.unified_graph, ticker, situation_date)
+    return LadybugView(ladybug_db(), ticker, situation_date)
 
 
 def predict_one_ticker(item):
