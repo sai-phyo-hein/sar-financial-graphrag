@@ -126,3 +126,20 @@ def test_accounting_policies_give_way_to_the_business_text():
     got = drop_disclaimers(policies + "RESULTS OF OPERATIONS\n\n" + business)
     assert "ALLL" not in got and got.count("American National") == 40
     assert "We bought a bank" in drop_disclaimers(policies + "We bought a bank. " * 200)      # no title: nothing is lost
+
+
+def _role_and_type(verb, name, quote, claimed="OTHER_ACTION"):
+    t = {"subject": {"name": "A"}, "predicate": verb, "object": {"name": name, "label": "Thing"},
+         "properties": {"role": "action", "category": claimed, "quote": quote, "chunk_id": 1}}
+    p = tx.checked(t, quote)[0]["properties"]
+    return p.get("action_type") or p["role"]
+
+
+def test_action_types_of_the_full_mda_trial():
+    assert _role_and_type("COMPLETED", "Bearing Insurance", "completed the sale of our equity interest in Bearing Insurance") == "DIVESTITURE"
+    assert _role_and_type("ENTERED", "Third Amended & Restated Credit Agreement", "entered into a Third Amended & Restated Credit Agreement") == "FINANCING"
+    assert _role_and_type("WIND_DOWN", "China operations", "wind-down of direct operations in China") == "MARKET_EXIT"
+    assert _role_and_type("DECLARED", "cash dividend", "declared a quarterly cash dividend") == "OTHER_ACTION"      # nothing changed
+    assert _role_and_type("COMPLETED", "loans", "completed the sale of residential loans to investors") == "OTHER_ACTION"
+    assert _role_and_type("ACQUIRED", "BDSI products", "products acquired from BDSI") == "situation"
+    assert _role_and_type("ACQUIRED", "Belbuca", "we acquired from BDSI the rights to Belbuca") == "ACQUISITION"

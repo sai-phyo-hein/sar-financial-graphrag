@@ -140,6 +140,12 @@ def _done_by_another(quote, verb, company):
     return "customers" in before.lower() or any(w[0].isupper() and not _NOT_AN_OBJECT.fullmatch(w) for w in words)
 
 
+def _names_what_was_acquired(quote):
+    """"products acquired from BDSI" describes products; "we acquired from BDSI its products" is the purchase."""
+    m = re.search(r"\bacquired from\b", quote, re.I)
+    return m is not None and not re.search(r"\b(?:we|company|have|has)\b", quote[:m.start()], re.I)
+
+
 def checked(triple, chunk_text, filing_year=None, company=""):
     """The support test for one record (proposal, "Hallucination Control"): (the triple as the text supports it, None)
     or (None, why not). No model is asked. The quote must be in the chunk and must name the object, and what may
@@ -182,7 +188,7 @@ def checked(triple, chunk_text, filing_year=None, company=""):
         in_quote = [y for y in years if str(y) in quote]             # a "2029 Note" says nothing about when
         years = in_quote or years
         old = filing_year and years and max(years) < filing_year - 1
-        if atype and (old or _EXPLAINS_OR_AIMS.search(quote) or _done_by_another(quote, verb.split("_")[0], company)):
+        if atype and (old or _EXPLAINS_OR_AIMS.search(quote) or _names_what_was_acquired(quote) or _done_by_another(quote, verb.split("_")[0], company)):
             atype = None
     props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
     if atype:
