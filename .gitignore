@@ -1,7 +1,7 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
-build/
+/build/
 dist/
 wheels/
 *.egg-info
@@ -9,6 +9,11 @@ wheels/
 # Virtual environments
 .venv
 
-# Cache files
-*.cache
+# secrets and run outputs
+.env
+concept_cache/
+runs/
+*.lbdb
+*.lbdb.wal
+.pytest_cache/
 .ruff_cache/
