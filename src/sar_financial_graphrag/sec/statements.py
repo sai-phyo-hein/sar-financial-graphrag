@@ -117,24 +117,45 @@ _DISCLAIMER = re.compile(r"forward-looking statement|(?:should be|should) read (
                          r"|supplement to gaap|private securities litigation reform act", re.I)
 
 
-def drop_disclaimers(text):
+_ACCOUNTING_TITLE = re.compile(r"accounting (?:policies|estimates|pronouncements|standards)", re.I)
+_ACCOUNTING_PARA = re.compile(r"accounting (?:polic|estimate|pronouncement|standard)|\bASU\b|\bFASB\b", re.I)
+
+
+def _is_title(para):
+    return len(para) < 160 and "\n" not in para and not re.search(r"[.;:,]$|\d{3}", para) and bool(re.search(r"[A-Za-z]{3}", para))
+
+
+_BUSINESS_TITLE = re.compile(r"results of operations|overview|summary|financial condition|liquidity|income|merger|acquisition|business|outlook", re.I)
+
+
+def drop_disclaimers(text, policies=True):
     """MD&A without ruled lines, page numbers, table padding and the standard disclaimers (forward-looking
-    statements with their list of risk factors, "read in conjunction with", non-GAAP notices). They come first in
+    statements with their list of risk factors, "read in conjunction with", non-GAAP notices), and without the
+    accounting policies: a section under a capitals title up to the next one, or single paragraphs about them. They come first in
     many filings and filled the whole text budget of some: the first trials saw nothing else of one bank."""
-    out, in_list = [], False
+    out, in_list, in_policies = [], False, False
     for para in re.split(r"\n\s*\n", re.sub(r"[ \t\u00a0]{3,}", "  ", text)):
         lines = [ln for ln in para.split("\n") if not _RULE_OR_PAGE.fullmatch(ln)]
         body = "\n".join(lines).strip()
         if not body:
             continue
+        if policies and _is_title(body):
+            if body.isupper():
+                in_policies = _ACCOUNTING_TITLE.search(body) is not None
+            elif _BUSINESS_TITLE.search(body) and not re.search(r"acquisition accounting", body, re.I):
+                in_policies = False
+        if in_policies or _ACCOUNTING_PARA.search(body):
+            continue
         if _DISCLAIMER.search(body):
             in_list = body.endswith((":", ";"))        # a list of risk factors follows
             continue
-        if in_list:
+        if in_list or re.search(r";(?:\s*(?:and|or))?$", body):       # items of a list, also where its intro was not recognised
             in_list = re.search(r";(?:\s*(?:and|or))?$", body) is not None
             continue
         out.append(body)
-    return "\n\n".join(out)
+    kept = "\n\n".join(out)
+    # no title was recognised after the policies: better to read them than to lose the section
+    return drop_disclaimers(text, policies=False) if policies and len(kept) < MIN_MDA_CHARS < len(text) else kept
 
 
 def extract_mda_text(filing_obj, max_chars=8000):

@@ -18,7 +18,7 @@ ACTION_TAXONOMY = {
     "CAPEX_INVESTMENT":    r"capital (expenditure|investment|project)|invest(ed|ment) in (plant|equipment|infrastructure|technology)",
     "R_AND_D":             r"research and development|r&d|clinical|trial|development program",
     "MARKETING_PUSH":      r"marketing|advertis|promotion|brand campaign",
-    "FINANCING":           r"debt (issuance|offering)|credit facility|notes? offering|refinanc|term loan|borrow",
+    "FINANCING":           r"debt (issuance|offering)|(convertible|senior|secured|remaining [\d.]+%) notes|redemption of|credit facility|notes? offering|refinanc|term loan|borrow",
     "BUYBACK":             r"repurchase|buyback",
     "DIVIDEND_CHANGE":     r"dividend (increase|raise|cut|suspen)|(increas|rais|cut|reduc|suspend)(e|ed|ing)? (our |its |the |quarterly |cash )*dividend|declared (a |an )?(increased |special )?dividend",
     "GUIDANCE_RAISE":      r"raised (its )?guidance|increased (its )?(full[- ]year )?(guidance|outlook)",

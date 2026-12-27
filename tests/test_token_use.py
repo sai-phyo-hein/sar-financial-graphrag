@@ -38,7 +38,7 @@ def test_resolved_text_is_split_like_the_stored_chunks(monkeypatch, tmp_path):
     monkeypatch.setattr(tx, "resolve_pronouns", lambda text, *a, **k: text.replace("We", "Acme"))
     monkeypatch.setattr(tx, "or_chat", lambda *a, **k: ("A|ACQUISITION|ACQUIRED|Orbit Labs|Company|Acme acquired Orbit Labs today\n<END>", "stop"))
     got, chunks, n = tx.extract_filing("x", {"ticker": "A"})
-    assert [c["content"] for c in chunks] == ["Acme grew\nfast.", "Acme acquired Orbit Labs today."] and n["extracted"] == 2
+    assert [c["content"] for c in chunks] == ["Acme grew\nfast.", "Acme acquired Orbit Labs today."] and n["extracted"] == 1
     out = tx.extract_triples([("a", "x"), ("b", "y")], {"ticker": "A"}, "2025-01-01", cache_key="k")
     assert len(out) == 1 and [c["chunk_id"] for c in tx.cache_get("k_chunks")] == [1, 2, 3, 4]
 

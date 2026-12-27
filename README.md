@@ -296,6 +296,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *An action needs a decision verb* ("acquired", "closed", "launched"). Other records, and company history dated two or more
     years before the filing, stay in the graph as situation facts.
   - *The model's answers are cached before the checks run*, so changing a check does not mean paying for extraction again.
+  - *Headings and tables are not sent to the model.* In the third trial 56% of all records quoted text that is not in the filing;
+    nearly all came from chunks without a sentence, where the 8B model invents sales figures (up to 195 records for one heading).
+  - *Accounting policies* are dropped before the cut, like the disclaimers. Together they were everything that was read of AUB.
+  - What a regulator, a customer or a rival did, standing aims and explanations of a result are situation facts, not actions.
   - `build_quality.json` lists why records were rejected, the action types and 20 sample actions with their quotes. The build warns if one type dominates.
 - **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
   - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only

@@ -60,16 +60,20 @@ _NOT_AN_OBJECT = re.compile(
 _BOILERPLATE = re.compile(r"\bASU\b|\bFASB\b|is (?:calculated|defined|computed|determined) (?:as|by)|forward-looking|no assurance|differ materially|risk factors?\b"
                           r"|fair value|\bestimat(?:e|es|ing|ion)\b|accounting (?:for|polic|standard|and)|(?:assets|liabilities) (?:acquired|assumed)"
                           r"|(?:acquired|assumed) (?:net |intangible )*(?:assets|liabilities)", re.I)
-_HYPOTHETICAL = re.compile(r"\b(?:may|might|could|would|if (?:we|the)|(?:in)?ability to|failure to|risks? (?:of|that|related|associated))\b", re.I)
+# the sentence explains a result, or states a standing aim: no decision in it is news of this filing
+_EXPLAINS_OR_AIMS = re.compile(r"\b(?:increase|decrease)\b.{0,60}?\b(?:was|is|were|are)\b|primarily (?:due|related)|step-up|amortization|intangible asset|portfolio of|"
+                               r"cost of product|continues? to|strategy is|shareholder value|return cash", re.I)
+_OWN = re.compile(r"\b(?:we|our|us|company|registrant|subsidiary|board)\b", re.I)
+_HYPOTHETICAL = re.compile(r"\b(?:(?-i:may)|might|could|would|if (?:we|the)|(?:in)?ability to|failure to|risks? (?:of|that|related|associated))\b", re.I)
 # An action is something decided or done, so its verb must be one of these. Any other verb ("related", "calculated",
 # "exposed") describes a result or a state: the record is kept as a situation fact.
 _DECISION_VERB = re.compile(
     r"(?:acquir|purchas|bought|buy|merg|complet|clos|sold|sell|divest|dispos|exit|discontinu|ceas|terminat|wind|suspend|withdr|"
-    r"open|launch|introduc|releas|unveil|roll|enter|expand|extend|relocat|consolidat|restructur|reorgani|streamlin|eliminat|"
+    r"open|propos|launch|introduc|releas|unveil|roll|enter|expand|extend|relocat|consolidat|restructur|reorgani|streamlin|eliminat|"
     r"redirect|reallocat|shift|transition|migrat|convert|upgrad|moderni|invest|build|built|construct|develop|licens|sign|award|won|"
     r"partner|collaborat|agreed|agree|announc|declar|approv|authori|adopt|implement|initiat|begin|began|begun|start|commenc|"
-    r"execut|appoint|hir|nam|promot|issu|repurchas|refinanc|borrow|repaid|repay|redeem|amend|settl|fil|submit|rais|lower|cut|"
-    r"reduc|increas|pric|establish|creat|form|join|integrat|replac|reposition|return)\w*$")
+    r"execut|appoint|hir|nam|promot|issu|repurchas|redemption|refinanc|borrow|repaid|repay|redeem|amend|settl|fil|submit|rais|lower|cut|"
+    r"reduc|increas|pric|establish|form|join|integrat|replac|reposition)\w*$")
 _AUXILIARY = {"we", "have", "has", "had", "will", "to", "be", "been", "is", "are", "was", "were", "also", "recently", "successfully"}
 # decisions only if their object is one: "INCREASED | prices" is, "INCREASED | net sales" is not
 _RISE_OR_FALL = re.compile(r"(?:rais|lower|cut|reduc|increas)\w*$")
@@ -82,11 +86,11 @@ def _tokens(text):
 
 
 def quote_is_in(quote, chunk_text, share=0.8):
-    """True if ``quote`` is a passage of the chunk: at least four words, and ``share`` of its three-word
+    """True if ``quote`` is a passage of the chunk: at least three words, and ``share`` of its three-word
     sequences occur there (a small model drops or changes a word now and then)."""
     q, src = _tokens(quote), _tokens(chunk_text)
-    if len(q) < 4:
-        return False
+    if len(q) < 4:                       # "acquired Sensor Solutions": only word for word
+        return len(q) == 3 and f" {' '.join(q)} " in f" {' '.join(src)} "
     have = set(zip(src, src[1:], src[2:]))
     grams = list(zip(q, q[1:], q[2:]))
     return sum(g in have for g in grams) >= share * len(grams)
@@ -115,15 +119,34 @@ def parse_records(response, ticker, chunk_id):
     return triples
 
 
-def checked(triple, chunk_text, filing_year=None):
+def _sentence_of(quote, chunk_text):
+    """The sentence of the chunk that ``quote`` comes from: it holds the date the model often leaves out."""
+    q = set(_tokens(quote))
+    return max(re.split(r"(?<=[a-z\d)][.;])\s+(?=[A-Z\u2022])|\n", chunk_text), key=lambda s: len(q & set(_tokens(s))), default="")
+
+
+def _done_by_another(quote, verb, company):
+    """True if the words before ``verb`` name someone else as the one acting: a regulator, a customer, a rival."""
+    m = re.search(rf"\b{re.escape(verb)}\b", quote, re.I)
+    before = quote[:m.start()] if m else ""
+    if not before.strip() or _OWN.search(before) or re.search(r"\b(?:was|were|been|be|is|are)\s+$", before):
+        return False
+    words = [w for w in re.findall(r"[A-Za-z][\w'\u2019.-]*", before) if w.lower() not in ("on", "in", "upon", "the", "subsequent", "effective")]
+    if {_tokens(w)[0] for w in words} & {w for w in _tokens(company) if len(w) > 3}:
+        return False
+    return "customers" in before.lower() or any(w[0].isupper() and not _NOT_AN_OBJECT.fullmatch(w) for w in words)
+
+
+def checked(triple, chunk_text, filing_year=None, company=""):
     """The support test for one record (proposal, "Hallucination Control"): (the triple as the text supports it, None)
     or (None, why not). No model is asked. The quote must be in the chunk and must name the object, and what may
     happen is not a fact. An action needs a decision verb that the quote contains; its type must be recognisable in
-    the quote, else it is OTHER_ACTION. A record that fails only as an action, or whose latest date is two or more
-    years before the filing (company history, repeated in every filing), is kept as a situation fact."""
+    the quote, else it is OTHER_ACTION. A record is kept as a situation fact if it fails only as an action, was done by someone else, or
+    if its sentence explains a result, states a standing aim, or is dated two or more years before the filing
+    (company history, repeated in every filing)."""
     p, name = triple["properties"], triple["object"]["name"]
     quote = p["quote"]
-    if _NOT_AN_OBJECT.fullmatch(name):
+    if _NOT_AN_OBJECT.fullmatch(name) or (company and set(_tokens(name)) <= set(_tokens(company))):
         return None, "object is a number, a date or generic"
     if not quote_is_in(quote, chunk_text):
         return None, "quote not in the text"
@@ -138,18 +161,24 @@ def checked(triple, chunk_text, filing_year=None):
     verb, atype = triple["predicate"] if main in spoken else "CITES", None
     if p["role"] == "action":
         claimed = p["category"]
-        by_quote = claimed if claimed in ACTION_TAXONOMY and _ACTION_RX[claimed].search(quote) else classify_action("", quote)
+        by_quote = classify_action(triple["predicate"] if main in spoken else "", name)      # what was done to what, first
+        if by_quote == "OTHER_ACTION":
+            by_quote = claimed if claimed in ACTION_TAXONOMY and _ACTION_RX[claimed].search(quote) else classify_action("", quote)
         if main in spoken and _DECISION_VERB.match(main):
             atype = by_quote if not _RISE_OR_FALL.match(main) or _DECIDED_AMOUNT.search(name) else None
         elif by_quote != "OTHER_ACTION":        # the model's verb is no use: take the quote's own, if it says "acquired"
             m = _ACTION_RX[by_quote].search(quote)
-            words = _tokens(m.group(0) + re.match(r"\w*", quote[m.end():]).group(0))
+            words = _tokens(m.group(0) + re.match(r"\w*", quote[m.end():]).group(0)) if m else []
             if any(_DECISION_VERB.match(w) and (w.endswith("ed") or w in ("sold", "bought", "withdrew")) for w in words):
                 verb, atype = "_".join(words[:3]).upper(), by_quote
         if atype is None and main not in spoken:
             return None, "verb not in the quote"
-        years = [int(y) for y in re.findall(r"\b(?:19|20)\d\d\b", quote)]
-        if atype and filing_year and years and max(years) < filing_year - 1:
+        years = [y for text in (quote, _sentence_of(quote, chunk_text))
+                 for y in map(int, re.findall(r"\b(?:19|20)\d\d\b", text)) if not filing_year or y <= filing_year]
+        in_quote = [y for y in years if str(y) in quote]             # a "2029 Note" says nothing about when
+        years = in_quote or years
+        old = filing_year and years and max(years) < filing_year - 1
+        if atype and (old or _EXPLAINS_OR_AIMS.search(quote) or _done_by_another(quote, verb.split("_")[0], company)):
             atype = None
     props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
     if atype:
@@ -176,6 +205,17 @@ def deduplicate_triples(triples):
 
 def _words(text):
     return re.findall(r"[a-z]{3,}", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(text)).lower())
+
+
+def has_prose(content):
+    """False for a chunk of headings and table rows only. Asked about one, the 8B model invents sales figures (up
+    to 195 records for a single heading); their numbers are already in the graph from the statements."""
+    for line in content.split("\n"):
+        words, figs = re.findall(r"[A-Za-z][A-Za-z'\u2019-]+", line), re.findall(r"\d[\d,./-]*", line)
+        enough = 4 if line.strip().endswith(".") else 8              # "We closed two plants."
+        if not line.startswith("===") and len(words) >= enough and len(words) > 2 * len(figs) and re.search(r"[a-z)][.;:,]|\w[.;:]$", line.strip()):
+            return True
+    return False
 
 
 def _extract_chunk_content(content, ctx, ticker, chunk_id, budget=None, depth=0, max_depth=6):
@@ -223,15 +263,15 @@ def extract_filing(text, company_metadata, cache_key=None):
             chunks.append({"chunk_id": c["chunk_id"], "content": "\n".join(lines[pos:pos + n])})
             pos += n
         ctx, ticker = format_company_metadata(company_metadata), company_metadata.get("ticker", "UNKNOWN")
-        hit = {"chunks": chunks, "records": [rec for ch in chunks for rec in
+        hit = {"chunks": chunks, "records": [rec for ch in chunks if has_prose(ch["content"]) for rec in
                                              _extract_chunk_content(ch["content"], ctx, ticker, ch["chunk_id"])]}
         if cache_key is not None:
             cache_set(f"{cache_key}_records", hit)
     source = {c["chunk_id"]: c["content"] for c in hit["chunks"]}
-    year = _FILING_YEAR.search(text)
+    year, company = _FILING_YEAR.search(text), company_metadata.get("name") or ""
     kept, n = [], Counter(extracted=len(hit["records"]), rejected=0)
     for rec in hit["records"]:
-        tr, why = checked(rec, source[rec["properties"]["chunk_id"]], int(year.group(1)) if year else None)
+        tr, why = checked(rec, source[rec["properties"]["chunk_id"]], int(year.group(1)) if year else None, company)
         if tr:
             kept.append(tr)
         else:
