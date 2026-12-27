@@ -1,7 +1,7 @@
 """In-memory run state shared by the pipeline stages.
 
 The notebook kept these as module globals (CASE_STORE, CHUNK_STORE, current_cases,
-_SECTOR_BY_TICKER, REGISTERIES, CASE_GRAPH, UNIFIED_GRAPH, rows). They now live on one
+_SECTOR_BY_TICKER, REGISTRIES, CASE_GRAPH, UNIFIED_GRAPH, rows). They now live on one
 ``RunState`` object, ``STATE``, so a test or a notebook can reset it with ``STATE.reset()``.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ class RunState:
         self.reset()
 
     def reset(self):
-        # per case: ticker, case_text, triples, result, situation_date, result_known_date, secotr,
+        # per case: ticker, case_text, triples, result, situation_date, result_known_date, sector,
         # embedding, and (after populate) result_stmt_text, result_form, situation_form, target_label
         self.case_store: list[dict] = []
         self.case_store_lock = threading.Lock()

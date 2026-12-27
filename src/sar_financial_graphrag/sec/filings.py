@@ -1,6 +1,6 @@
 """SEC EDGAR filing selection with true fiscal-quarter labelling.
 
-Fiscal quarter/year come from ``period_of_report`` and (never ``filing_date``); filings are
+Fiscal quarter/year come from ``period_of_report`` (never ``filing_date``); filings are
 deduplicated to the latest filing per (fiscal_year, quarter); the target quarter is drawn at
 random among those whose result was filed after the model-cutoff margin.
 """
@@ -23,7 +23,7 @@ def _edgar():
     import edgar
     if not _IDENTITY_SET:
         if not cfg.EDGAR_IDENTITY:
-            raise RuntimeError("EDGAR_IDENTITY is not set. SEC requires 'Your Name your@email'"
+            raise RuntimeError("EDGAR_IDENTITY is not set. SEC requires 'Your Name your@email' "
                                 "as a contact identity (put it in .env).")
         edgar.set_identity(cfg.EDGAR_IDENTITY)
         _IDENTITY_SET = True
@@ -50,14 +50,14 @@ def get_company_metadata(ticker):
                 break
         except Exception:
             pass
-        try:
-            md["fiscal_year_end"] = getattr(c, "fiscal_year_end", None)
-        except Exception:
-            pass
+    try:
+        md["fiscal_year_end"] = getattr(c, "fiscal_year_end", None)
+    except Exception:
+        pass
     return md
 
 
-def format_company_metdata(md):
+def format_company_metadata(md):
     lines = [f"Company: {md['name']} (ticker: {md['ticker']})" if md.get("name") else f"Company: (ticker: {md['ticker']})"]
     if md.get("industry"):
         lines.append(f"Industry: {md['industry']}")
@@ -88,7 +88,7 @@ def label_and_dedup_filings(filings, fiscal_year_end):
             groups[(fiscal_year_of(por, fiscal_year_end), fiscal_quarter_of(por, fiscal_year_end))].append(f)
         except Exception as e:
             skipped += 1
-            log_only(f" cound not label a filing ({accession(f)}): {e} -- skipping")
+            log_only(f" could not label a filing ({accession(f)}): {e} -- skipping")
     if skipped:
         log_only(f"    {skipped} filing(s) skipped during labeling")
     return {k: max(g, key=lambda f: as_date(f.filing_date)) for k, g in groups.items()}
@@ -99,7 +99,7 @@ def quarter_minus(label, n):
     total = fy * 4 + (q - 1) - n
     return (total // 4, total % 4 + 1)
 
-def derive_required_quarter(ty, tq):
+def derive_required_quarters(ty, tq):
     """Quarters a target T needs, walking straight back by consecutive quarters:
     context (Situation/Action) = T-1..T-4, S (YoY point) = T-4, N (naive point) = T-8.
     S is exactly 4 quarters back, so it is always the same filing TYPE as T (10-Q vs 10-Q,
@@ -107,9 +107,9 @@ def derive_required_quarter(ty, tq):
     target = (ty, tq)
     return {target} | {quarter_minus(target, n) for n in range(1, 5)} | {quarter_minus(target, 8)}
 
-def chain_for_taget(labeled, target):
+def chain_for_target(labeled, target):
     """The filings one target needs: T-1..T-4 context, S = T-4, N = T-8 (raises if one is missing)."""
-    missing = [q for q in derive_required_quarter(*target) if q not in labeled]
+    missing = [q for q in derive_required_quarters(*target) if q not in labeled]
     if missing:
         raise ValueError(f"target {target} missing required quarters: {sorted(missing)}")
     context_labels = [quarter_minus(target, n) for n in range(1, 5)] # newest-first; [-1] is S
@@ -130,7 +130,7 @@ def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_resul
     land on different calendar quarters across firms. Oldest first. Raises if none qualifies."""
     rng = rng or _default_rng()
     lo = min_result_filing_date or cfg.min_result_filing_date()
-    hi = max_result_filing_date or cfg.max_result_filing_date()
+    hi = max_result_filing_date or cfg.data_freeze_date()
     fye = company_metadata.get("fiscal_year_end") or "1231"
 
     log_only(f" {ticker}: fetching 10-Q + 10-K history...")
@@ -144,7 +144,7 @@ def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_resul
     complete, gaps = [], []
     for t in in_window:
         try:
-            complete.append(chain_for_taget(labeled, t))
+            complete.append(chain_for_target(labeled, t))
         except ValueError as e:
             gaps.append(str(e))
     if not complete:

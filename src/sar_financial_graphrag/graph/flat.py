@@ -11,7 +11,7 @@ def point_in_time_view(graph, query_ticker, query_situation_date):
     """Keep every edge FILED on/before T-1 (any ticker). Drop the ``outcome`` key (not just
     null it) from any edge whose result_known_date is after T-1: an outcome that wasn't public
     yet is not a usable precedent. The target's current case is hidden by the same rule (its
-    result is filed at/after T); its own earlier resolved windows remain valide precedents."""
+    result is filed at/after T); its own earlier resolved windows remain valid precedents."""
     qd = as_date(query_situation_date)
     nodes, adjacency, edges = {}, {}, []
     for e in graph["edges"]:
@@ -30,7 +30,7 @@ def point_in_time_view(graph, query_ticker, query_situation_date):
         for nid in (e["u"], e["v"]):
             nodes[nid] = graph["nodes"][nid]
             adjacency.setdefault(nid, []).append(new_i)
-    entity_vecs = {nid: graph["nodes"][nid].get("vector") for nid in nodes if nid in graph.get("entity_vecs", {})}
+    entity_vecs = {nid: graph["entity_vecs"][nid] for nid in nodes if nid in graph.get("entity_vecs", {})}
     return {"nodes": nodes, "edges": edges, "adjacency": adjacency, "entity_vecs": entity_vecs, "query_ticker": query_ticker, "qd": qd}
 
 def largest_component_fraction(graph):

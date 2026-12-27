@@ -1,6 +1,6 @@
 """Statement extraction and the Situation/Action text for a case.
 
-Statements are flattend wide-to-long, one self-contained per (concept, period):
+Statements are flattened wide-to-long, one self-contained line per (concept, period):
 ``<concept> was <value>, as of <period>.`` -- the quantitative graph layer parses these back.
 """
 from __future__ import annotations
@@ -11,11 +11,11 @@ from .. import config as cfg
 from ..runtime import log_only
 from ..utils import as_date
 
-_XBRL_METADATA_COLUMNS = {"level", "weight", "abstrct", "decimals", "scale",
+_XBRL_METADATA_COLUMNS = {"level", "weight", "abstract", "decimals", "scale",
                             "sign", "preferred_sign", "order", "depth"}
 
 # Best-effort revenue concept priority (some bank filings have no plain "Revenue" line).
-_REVENUE_CONCEPT_PRIORITY = [
+REVENUE_CONCEPT_PRIORITY = [
     "revenuefromcontractwithcustomer", "totalrevenue", "revenues", "revenue",
     "interestandfeeincome", "interestincomeexpensenet", "netinterestincome",
     "interestanddividendincomeoperating", "totalinterestincome"
@@ -47,7 +47,7 @@ def find_label_column(df):
 def numeric_value_columns(df, label_col):
     return [c for c in df.columns if c != label_col
             and str(c).strip().lower() not in _XBRL_METADATA_COLUMNS
-            and str(df[c].dtype).startswith("float", "int")]
+            and str(df[c].dtype).startswith(("float", "int"))]
 
 def clean_statement_text(df):
     """Wide-to-long: one line per (concept, period); the period goes LAST so it never fuses
@@ -95,7 +95,7 @@ def revenue_value(filing_obj):
     numeric_cols = numeric_value_columns(df, label_col)
     if label_col is None or not numeric_cols:
         return None
-    for want in _REVENUE_CONCEPT_PRIORITY:
+    for want in REVENUE_CONCEPT_PRIORITY:
         for _, row in df.iterrows():
             concept = str(row[label_col]).lower().replace("_", "").replace("-", "").replace(" ", "")
             if want in concept:

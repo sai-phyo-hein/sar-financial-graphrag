@@ -1,9 +1,9 @@
-"""Quantization layer: deterministic, period-aware statement facts (no LLM).
+"""Quantitative layer: deterministic, period-aware statement facts (no LLM).
 
 The statement part of every case is deterministic text (``<concept> was <value>, as of
 <YYYY-MM-DD>``), stored verbatim in the chunk store. It is parsed back exactly and added as
 synthetic ``REPORTED`` triples with value, period_end, prior_value and yoy_pct (same concept one
-year earlier, +-20days). The LLM layer keeps the qualitiative facts.
+year earlier, +-20days). The LLM layer keeps the qualitative facts.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from ..runtime import say
 from ..state import STATE
 from ..utils import as_date
 
-_STMT_LINE =re.compile(
+_STMT_LINE = re.compile(
     r"^\s*(?P<concept>[A-Za-z][\w\-\. /&()',]*?)\s+was\s+(?P<val>-?\d[\d,]*\.?\d*(?:[eE][+-]?\d+)?)\s*,"
     r"\s*as of\s+(?P<d>\d{4}-\d{2}-\d{2})\.?\s*$", re.M)
 
@@ -29,7 +29,7 @@ def parse_statement_facts(text):
     return out
 
 def pair_yoy(facts):
-    """[(concept, value, period_end)] -> {(concept, period_end): (value, prior_value, yoy_faction)}"""
+    """[(concept, value, period_end)] -> {(concept, period_end): (value, prior_value, yoy_fraction)}"""
     by = defaultdict(dict)
     for c, v, d in facts:
         by[c].setdefault(d, v) # first value wins for a duplicate (concept, date)
@@ -71,7 +71,7 @@ def _case_chunk_text(ticker, situation_date):
 def _case_store_form(ticker, situation_date):
     sd = as_date(situation_date)
     for c in STATE.case_store:
-        if c["ticker"] == ticker and as_date(c.get("filing_date")) == sd:
+        if c["ticker"] == ticker and as_date(c["situation_date"]) == sd:
             return c.get("situation_form")
     return None
 

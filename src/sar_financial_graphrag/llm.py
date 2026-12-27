@@ -67,7 +67,7 @@ def openrouter_post(path, payload, max_retries=5, base_wait=2, timeout=180):
             time.sleep(wait)
     raise RuntimeError(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
 
-def chat_model(model, system_prompt, user_message, category, max_token=1024, temperature=0.0, provider=None):
+def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None):
     """One chat completion on an explicit model. Returns (text, finish_reason)."""
     payload = {
         "model": model,
@@ -75,7 +75,7 @@ def chat_model(model, system_prompt, user_message, category, max_token=1024, tem
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
-        "max_tokens": max_token,
+        "max_tokens": max_tokens,
         "temperature": temperature,
         "usage": {"include": True}
     }
@@ -83,21 +83,21 @@ def chat_model(model, system_prompt, user_message, category, max_token=1024, tem
         payload["provider"] = provider
     data = openrouter_post("/chat/completions", payload)
     USAGE.record(category, data.get("usage", {}) or {})
-    choice = data.get("choices", [{}])[0]
-    return (choice.get("message", {}).get("content", ""), choice.get("finish_reason", ""))
+    choice = data["choices"][0]
+    return (choice.get("message") or {}).get("content") or "", choice.get("finish_reason")
 
-def or_chat(system_prompt, user_message, category, max_token=1024, temperature=0.0):
+def or_chat(system_prompt, user_message, category, max_tokens=4096, temperature=0.0):
     """Chat on CHAT_MODEL with the pinned provider. finish_reason == 'length' means truncated."""
     return chat_model(cfg.CHAT_MODEL, system_prompt, user_message, category,
-                        max_token=max_token, temperature=temperature, provider=cfg.CHAT_PROVIDER)
+                        max_tokens=max_tokens, temperature=temperature, provider=cfg.CHAT_PROVIDER)
 
 def or_judge(system_prompt, user_message, category="judge", max_tokens=1024):
     """Chat on JUDGE_MODEL (no provider pin). Returns the text only."""
-    text, _ = chat_model(cfg.JUDGE_MODEL, system_prompt, user_message, category, max_token=max_tokens)
+    text, _ = chat_model(cfg.JUDGE_MODEL, system_prompt, user_message, category, max_tokens=max_tokens)
     return text
 
 def or_embed(texts, category="embed"):
-    """Embed strings -> list of L2-normalized numpy vectors (dot == consine).
+    """Embed strings -> list of L2-normalized numpy vectors (dot == cosine).
 
     Batched (EMBED_BATCH_SIZE) and cache per string by content hash, so a failure partway
     loses nothing already embedded. Empty strings becomes a single space (an empty element can
@@ -122,8 +122,8 @@ def or_embed(texts, category="embed"):
             "input": [s for (_i, s, _ck) in chunk],
         })
         USAGE.record(category, data.get("usage", {}) or {})
-        for (idx, _s, ck), item in zip(chunk, data.get("data", [])):
-            v = np.asarray(item.get("embedding", []), dtype=np.float32)
+        for (idx, _s, ck), item in zip(chunk, data["data"]):
+            v = np.asarray(item["embedding"], dtype=np.float32)
             n = np.linalg.norm(v)
             v = v / n if n > 0 else v
             out[idx] = v

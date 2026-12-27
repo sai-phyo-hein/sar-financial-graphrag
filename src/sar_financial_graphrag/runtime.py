@@ -1,6 +1,6 @@
 """Logging, progress reporting and API usage accounting.
 
-Everything goes throught the ``sar`` logger:
+Everything goes through the ``sar`` logger:
 
 * ``say(...)``-> console AND the in-memory build log (INFO)
 * ``warn(...)`` -> same, prefixed "!" (WARNING)
@@ -45,7 +45,7 @@ _h_console.setFormatter(logging.Formatter("%(message)s"))
 LOG.addHandler(_h_buf)
 LOG.addHandler(_h_console)
 
-def _set_verbose(verbose: bool) -> None:
+def set_verbose(verbose: bool) -> None:
     _h_console.setLevel(logging.DEBUG if verbose else logging.INFO)
 
 def _join(args, sep):
@@ -82,7 +82,7 @@ class Stage:
             for item in ...:
                 ...
                 st.step("PFS") # [k/n] PFS +12s elapsed 1m05s ETA 3m
-    While the block runs, a heartbeat line every HEARTBEAT_SECS shows elapsed, itemds done,
+    While the block runs, a heartbeat line every HEARTBEAT_SECS shows elapsed, items done,
     API calls made and in flight. ``every=N`` prints a step line only every N steps.
     """
 
@@ -153,8 +153,8 @@ class UsageTracker:
         with self._lock:
             c = self.by_cat[category]
             c["calls"] += 1
-            c["prompt_tokens"] += usage.get("prompt_tokens", 0)
-            c["completion_tokens"] += usage.get("completion_tokens", 0)
+            c["prompt_tokens"] += usage.get("prompt_tokens") or 0
+            c["completion_tokens"] += usage.get("completion_tokens") or 0
             if usage.get("cost"):
                 c["cost"] += usage["cost"]
 

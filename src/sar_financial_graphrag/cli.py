@@ -25,7 +25,7 @@ def _apply_common(args):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="sar-graphrag", description="Case-centric SAR precendent graph for financial forecasting.")
+    ap = argparse.ArgumentParser(prog="sar-graphrag", description="Case-centric SAR precedent graph for financial forecasting.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
@@ -37,7 +37,7 @@ def main(argv=None):
     common(sub.add_parser("plan", help="EDGAR coverage plan only (no LLM calls)"))
     p_build = common(sub.add_parser("build", help="build the system: plan -> populate -> graph + LadybugDB; saves the build"))
     p_build.add_argument("--stop-after", choices=["plan", "populate"])
-    for sp in (p_build):
+    for sp in (p_build,):
         sp.add_argument("--confirmatory", action="store_true",
                         help="the proposal's sampling: 5 sector cohorts x 15 firms, 4 targets and 4 historical windows per firm")
         sp.add_argument("--universe", help="CSV of small-cap firms (ticker[,sector]) to draw cohorts from (COHORT_UNIVERSE)")
@@ -50,8 +50,8 @@ def main(argv=None):
     p_run.add_argument("--universe", help="as for build")
     p_run.add_argument("--verify", action="store_true", help="run the LLM-as-judge extraction check")
     p_run.add_argument("--fullctx", action="store_true", help="also run the full-context arm (expensive)")
-    p_restore = common(sub.add_parser("restore-cache", help="pull a previous run's cache tarball from Hugging Face"))
-    p_restore.add_argument("--run-id", help="the run ID whose cache to restore")
+    p_restore = sub.add_parser("restore-cache", help="pull a previous run's cache tarball from Hugging Face")
+    p_restore.add_argument("run_id", help="the run ID whose cache to restore")
     p_lb = sub.add_parser("ladybug-query", help="list the resolved precedent pool for a ticker at T-1 from a LadybugDB file")
     p_lb.add_argument("db_path")
     p_lb.add_argument("ticker")

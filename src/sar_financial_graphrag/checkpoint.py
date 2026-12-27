@@ -1,6 +1,6 @@
 """Artifacts: snapshot everything that exists so far, locally and (optionally) to Hugging Face.
 
-``checkpont(stage)`` writes a snapshot into ``OUTPUT_DIR/RUN_ID/checkpoints/<stage>/`` and, when
+``checkpoint(stage)`` writes a snapshot into ``OUTPUT_DIR/RUN_ID/checkpoints/<stage>/`` and, when
 HF_TOKEN and HF_REPO_ID are set, pushes it as one commit to ``HF_EXPERIMENT_DIR/RUN_ID/``.
 ``restore_cache_from_hf(run_id)`` pulls a previous run's cache tarball so nothing is re-extracted.
 """
@@ -48,12 +48,12 @@ def snapshot_artifacts(stage, out):
         f.write(BUILD_LOG.getvalue())
     if cfg.CACHE_DIR and os.path.isdir(cfg.CACHE_DIR):
         os.makedirs(os.path.join(out, "cache"), exist_ok=True)
-        with tarfile.open(os.path.join(out, "cache", "concept_cache.tar.gz"), "w:gz") as tar:
+        with tarfile.open(os.path.join(out, "cache", "concept_cache.tgz"), "w:gz") as tar:
             tar.add(cfg.CACHE_DIR, arcname="concept_cache")
     if STATE.plans:
         _dump(out, "plans.json", [{k: v for k, v in p.items() if k not in ("targets", "cmeta")}
                                     | {"cmeta": p.get("cmeta"),
-                                        "targets": [{k: v for k, v in tg.items() if k!= "chain"} for tg in p.get("targets", [])]}
+                                        "targets": [{k: v for k, v in tg.items() if k!= "chain"} for tg in p.get("targets") or []]}
                                     for p in STATE.plans])
     if STATE.current_cases:
         _dump(out, "sar_texts.json", {
@@ -62,11 +62,16 @@ def snapshot_artifacts(stage, out):
                 **{k: v for k, v in (cc.get("sar_data") or {}).items() if isinstance(v, (str, int, float, type(None)))}}
             for tk, cc in STATE.current_cases.items()
         })
+    if STATE.case_store:
+        _dump(out, "case_store.json", [{k: v for k, v in c.items() if k != "embedding"} for c in STATE.case_store])
+        _dump(out, "triples.json", [{"ticker": c["ticker"], "situation_date": c.get("situation_date"),
+                                     "result_known_date": c.get("result_known_date"), "result": c.get("result"),
+                                     "sector": c.get("sector"), "triples": c.get("triples", [])} for c in STATE.case_store])
     if STATE.chunk_store:
         _dump(out, "chunks.json", [{k: v for k, v in c.items() if k != "vec"} for c in STATE.chunk_store])
     if STATE._registries:
         try:
-            _dump(out, "resolver.json", {k:r.report() for k, r in STATE._registries.items()})
+            _dump(out, "resolver.json", {k:r.export() for k, r in STATE._registries.items()})
         except Exception as e:
             log_only(f"[checkpoint] registry export failed: {e}")
     if STATE.case_graph and STATE.case_graph.get("edges"):
@@ -94,7 +99,7 @@ def snapshot_artifacts(stage, out):
     })
 
 def checkpoint(stage):
-    """Snaptshot locally; push to HF in one commit when configured. Never raises."""
+    """Snapshot locally; push to HF in one commit when configured. Never raises."""
     out = os.path.join(cfg.run_dir(), "checkpoints", stage)
     if os.path.exists(out):
         shutil.rmtree(out)

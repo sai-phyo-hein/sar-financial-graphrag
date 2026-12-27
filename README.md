@@ -29,21 +29,91 @@ Case    -CITES->     Entity        qualitative situation facts
 * outcome visible only if result_known_date <= T-1
 ```
 
-The graph lives in memory for the agents and is written to **LadybugDB** (the embedded Cypher graph DB installed by
+The graph is built in memory, then written to **LadybugDB** (the embedded Cypher graph DB installed by
 `uv add ladybug`) at `runs/<RUN_ID>/case_graph.lbdb`. `Case` is a reserved word in Cypher, so the node table is
-called `SarCase`.
+called `SarCase`. The file holds three things: the case graph above, the flat `(FlatNode)-[:FACT]->(FlatNode)`
+projection the exploration tools walk, and the text chunks with their embeddings (`Chunk`).
 
-## Three agent arms (H1 / H2)
+### Where the agent tools search (`GRAPH_BACKEND`)
 
-All three get identical retrieval: the target's own situation plus the K most similar resolved cases, found by a
-meta-path query (Case–Metric–Case with the same YoY sign, Case–ActionType–Case, Case–Entity–Case,
+By default (`GRAPH_BACKEND=ladybug`) the agent tools are answered by **fixed Cypher queries** on that file
+(`agents/explore_ladybug.py`). Tool names, arguments and output text are unchanged, so prompts are unchanged:
+
+| tool | what the database does |
+| --- | --- |
+| `scan_entities`, `precedent_metrics` | one aggregation query each |
+| `neighbors`, `precedents` | the node's incident `FACT` edges |
+| `path` | built-in `SHORTEST` path, with the T-1 filter applied to every hop |
+| `get_chunks`, `precedent_chunks` | `array_cosine_similarity` over stored chunk vectors, `ORDER BY` similarity |
+| meta-path precedent retrieval | metric / action / cites matches from the case tables plus built-in cosine; the scoring formula is shared with the in-memory version |
+
+Every query applies the point-in-time rule itself: a fact is visible only if `file_date <= T-1`, and its outcome
+is returned only if `result_known_date <= T-1`. The role-blind arm still never sees roles (the shared output code
+drops them). The agents never write their own Cypher, so they can't query past the cutoff.
+
+`GRAPH_BACKEND=memory` runs the original Python versions on the in-memory graph, so both can be run on the same
+cases. `tests/test_ladybug_tools.py` checks that both print identical text for every tool (for `path`, the same hop
+count: when two shortest routes tie, the database may pick the other one). Chunk ranking uses cosine in the
+database and dot product in memory; they agree because the embeddings are unit-length.
+
+## Agent arms
+
+The revised proposal has one hypothesis, H: SAR typing improves zero-shot forecasting beyond untyped graph structure,
+tested as `sar_graph` vs `simple_graph`. The other three arms are baselines, read as a ladder: plain text (floor) ->
+analogical (published baseline) -> untyped graph -> SAR graph. `summary.json` and the evaluation report each step.
+
+The plain-text and both graph arms get identical retrieval: the target's own situation plus the K most similar
+resolved cases, found by a meta-path query (Case–Metric–Case with the same YoY sign, Case–ActionType–Case, Case–Entity–Case,
 Case–Company–Sector–Company–Case, same-period comparability, embedding as a tiebreaker).
 
 | arm | sees |
 | --- | --- |
-| `plaintext` | filing text chunks only |
-| `simple_graph` | graph tools, role-blind (never told situation/action exist) |
+| `plaintext` | filing text chunks only (`get_chunks`, `precedent_chunks`; no graph tools) |
+| `analogical` | DeFine-style factor profiles (`profile`, `analogues`): no graph, no roles; its own retrieval by profile similarity |
+| `simple_graph` | graph tools, role-blind: no role labels, `ActionType` shown as `Entity`, schema relation names (`TOOK`, `ACTS_ON`, `RESULTED_IN`, `REPORTS`/`REPORTED`, `CITES`) shown as `RELATED_TO` |
 | `sar_graph` | graph tools with `[SITUATION]` / `[ACTION]` / `[RESULT]` roles |
+
+Predicates extracted from the filing text (for example `EXPANDED_INTO`) are disclosure content, so the untyped arm
+still sees them; only the schema's own relation names, which give the role away, are hidden.
+
+**Analogical arm** (`extraction/profiles.py`, `agents/analogical.py`) reproduces DeFine: Y. Hu, X. Wang, W. Yao,
+Y. Lu, D. Zhang, H. Foroosh, D. Yu and F. Liu, "DeFine: Decision-making with analogical reasoning over factor
+profiles," *Findings of ACL 2025*, pp. 4587–4603, [doi:10.18653/v1/2025.findings-acl.238](https://doi.org/10.18653/v1/2025.findings-acl.238)
+([arXiv:2410.01772](https://arxiv.org/abs/2410.01772)). Every case is summarised at build time into a profile over
+factors; for each factor the model rates each outcome with the paper's verbal scale (very unlikely … very likely →
+1–6), normalised per factor. Outcome sets follow the paper: company and macro factors have *positive-outlook* /
+*unknown-or-uncertain*, historical metrics have *bullish* / *stable* / *bearish*. Analogues are the K = 5 resolved
+cases with the least KL divergence from the target's profile, under the same T-1 rule as every arm.
+
+The proposal uses eight factors, so these are eight of the paper's fifteen (its Table 1), under the paper's names,
+chosen because a 10-Q / 10-K can support them: Economic Health; Mergers and Major Acquisitions; Regulatory Changes and
+Legal Issues; Financial Health; Company Growth; Company Product Launches; Supply Chain; Historical Revenue. Dropped:
+Market Sentiment and Investor Psychology and Historical Stock Prices (investor and share-price data that the filings
+and this pipeline don't carry); Political Events and Government Policies, Natural Disasters and Black Swan Events, and
+Geopolitical Issues (macro events that filings seldom discuss firm-specifically; what they do say falls under
+Economic Health or Regulatory Changes); Technological Innovation (largely overlaps Company Product Launches in small-cap
+filings); Historical EPS (the target is revenue). Adaptations: the input is the case's pre-T facts (never result
+facts) instead of an earnings-call transcript, and the output is one line per factor instead of JSON.
+
+## Sampling
+
+- **Pilot** (default, `SAMPLING=pilot`): the hand-picked `PILOT_TICKERS`, `TARGETS_PER_FIRM` target(s) each (1).
+- **Confirmatory** (`--confirmatory`, or `SAMPLING=cohorts`): 5 sector cohorts x 15 firms drawn at random within
+  sector from `COHORT_UNIVERSE`, a CSV of small-cap firms you provide (`ticker`, and ideally `sector`; without it the
+  sector is EDGAR's industry description). Each firm gets 4 target quarters drawn at random among those whose result
+  was filed between cutoff + margin and `DATA_FREEZE_DATE`, so targets are scattered in calendar time, plus 4
+  historical windows. A firm that can't supply 4 complete targets is replaced by the next random firm in its sector.
+  `runs/<RUN_ID>/sampling.json` lists the cohorts, the replaced firms and the targets per calendar quarter.
+
+```bash
+uv run sar-graphrag build --confirmatory --universe smallcaps.csv
+```
+
+A firm's earlier targets are valid own-history precedents for its later targets once their results are public.
+
+**Statistics are not clustered by firm yet.** With several targets per firm the cases aren't independent. The Wilson
+intervals, paired CIs and McNemar test still treat every target as independent, so they are too optimistic. The
+evaluation report, `summary.json` and the console all say so whenever a firm has more than one target.
 
 ## Setup
 
@@ -54,15 +124,34 @@ cp .env.example .env      # set OPENROUTER_API_KEY and EDGAR_IDENTITY
 
 ## Run
 
+The repo has two halves that run separately. They follow the objectives of the revised proposal:
+
+- **build** (`build/`), objective O1 Construct: EDGAR filings -> SAR texts -> triples and chunks -> case graph ->
+  LadybugDB. It ends by saving the build to `runs/<RUN_ID>/build_state.pkl`, next to `case_graph.lbdb`.
+- **measure** (`measure/`), loads a saved build and runs:
+  - O2 Verify: the graph quality report (connectivity, schema) and, with `--verify`, the LLM-judge extraction check;
+  - O3 / O4: the forecasting test (the arms predict each target at T-1 with its result withheld), the pre-registered
+    statistics, and the feasibility report.
+
+The agents (`agents/`) are part of the system, the forecaster under test. The point-in-time clamp, the leakage audit
+and the grounding check (O5 and hallucination control) run inside the agent loop on every call, so they come with the
+system rather than being a separate measurement. The step that runs the agents over the targets and scores them is
+measurement. You build once, which is the expensive part, and can measure as often as you like, for example after
+changing a prompt or switching `GRAPH_BACKEND`.
+
 ```bash
 uv run sar-graphrag plan --tickers pilot3          # EDGAR coverage table only, no LLM calls
-uv run sar-graphrag run --tickers pilot3           # full pipeline, quick smoke test
-uv run sar-graphrag run                            # the 20-ticker cross-sector pilot
-uv run sar-graphrag run --stop-after graph         # build the graph, skip the agents
-uv run sar-graphrag run --verify                   # add the LLM-as-judge graph check
+uv run sar-graphrag build --tickers pilot3         # build only; prints the RUN_ID it saved
+uv run sar-graphrag measure                        # measure the most recent saved build
+uv run sar-graphrag measure --run-id <RUN_ID> --verify   # a specific build, plus the extraction check
+uv run sar-graphrag run                            # build then measure in one go (20-ticker pilot)
 uv run sar-graphrag restore-cache run20260919_183419   # reuse a previous run's extraction cache from HF
 uv run sar-graphrag ladybug-query runs/<RUN_ID>/case_graph.lbdb MGEE 2025-08-01
 ```
+
+`measure` writes its results (`results.json`, `summary.json`, `feasibility_report.json`, checkpoints) into the same
+`runs/<RUN_ID>/` as the build it measured. Measuring again overwrites them. The saved build is a pickle, so only load
+builds you made yourself.
 
 Everything expensive (extraction, chunk layouts, embeddings, the case store) is cached in `concept_cache/`, so a
 re-run after a crash only pays for what's missing. Each stage writes a snapshot to `runs/<RUN_ID>/checkpoints/<stage>/`
@@ -71,12 +160,15 @@ and, when `HF_TOKEN` and `HF_REPO_ID` are set, pushes it to Hugging Face as one 
 From Python or a notebook:
 
 ```python
-from sar_financial_graphrag import config as cfg, pipeline
+from sar_financial_graphrag import build, measure, config as cfg
 from sar_financial_graphrag.state import STATE
 
 cfg.PILOT_TICKERS = ["PFS", "FHB", "BOH"]
-pipeline.plan(); pipeline.populate(); pipeline.build_graph()
-rows = pipeline.predict(); pipeline.run_evaluation()
+build.plan(); build.populate(); build.build_graph()      # saves the build
+
+# later, maybe in another session:
+build.load_build("<RUN_ID>")
+rows = measure.predict(); measure.run_evaluation()
 STATE.case_graph      # the case-centric HIN (dict form)
 ```
 
@@ -103,12 +195,17 @@ conn.execute("MATCH (c:SarCase)-[r:REPORTS]->(m:Entity) RETURN m.name, count(*) 
 | `graph/quant.py` | §6e deterministic statement facts |
 | `graph/case_graph.py`, `graph/taxonomy.py` | §6f case-centric HIN, action taxonomy, meta-path retrieval |
 | `graph/flat.py`, `graph/plots.py` | §6a/6b flat projection, point-in-time view, connectivity, schema figures |
-| `graph/ladybug_store.py` | new: LadybugDB persistence and Cypher point-in-time queries |
+| `graph/ladybug_store.py` | new: LadybugDB schema and bulk loading (case graph, flat graph, chunks) |
 | `store.py`, `state.py` | §6 case store and chunk store; the notebook's globals now live on `STATE` |
-| `verify.py` | §6c LLM-as-judge verification |
 | `agents/` | §7a–7e tools, case cards, retrieval, prompts, agent loop, full-context arm |
-| `pipeline.py` | §8 populate, build, predict, feasibility report |
-| `evaluation.py` | §8b pre-registered evaluation |
+| `agents/explore_ladybug.py` | new: the same exploration tools and meta-path retrieval as Cypher queries on LadybugDB |
+| `build/steps.py` | §8 plan, populate, build graph (and the precedent-pool check) (O1) |
+| `build/bundle.py` | new: saves / loads a build so measurement can run in a separate process |
+| `measure/graph_quality.py` | §6a/6f connectivity and schema report (O2) |
+| `measure/extraction_check.py` | §6c LLM-as-judge verification of the extracted triples (O2) |
+| `measure/backtest.py` | §8 forecasting test (predict), evaluation step, feasibility report (O3 / O4) |
+| `measure/evaluation.py` | §8b pre-registered evaluation statistics |
+| `pipeline.py` | `run_all`: build then measure in one process |
 | `cli.py` | new: `sar-graphrag` command |
 
 ## Changes from the notebook

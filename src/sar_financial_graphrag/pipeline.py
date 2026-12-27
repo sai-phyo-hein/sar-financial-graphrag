@@ -1,4 +1,4 @@
-"""Build then measure in one process (what ``sar-graphrage run`` does).
+"""Build then measure in one process (what ``sar-graphrag run`` does).
 
 The two halves also run on their own: ``build.run_build`` (``sar-graphrag build``) and
 ``measure.run_measure`` (``sar-graphrag measure``), which loads the saved build.
