@@ -248,13 +248,15 @@ def write_flat_graph(fg, conn):
 
 
 def write_chunks(chunk_store, conn):
-    data = [{"id": i, "ticker": c["ticker"], "filing_date": _date_or_none(c.get("filing_date")), "chunk_id": c.get("chunk_id"),
-             "text": c["text"], "result_known_date": _date_or_none(c.get("result_known_date")),
-             "vec": [float(x) for x in c["vec"]]} for i, c in enumerate(chunk_store)]
-    _bulk_insert(conn, "Chunk", data)
-    if data:
-        _set_meta(conn, "chunk_dim", len(data[0]["vec"]))
-    return {"Chunk": len(data)}
+    batch = 5000                  # a vector as a Python list takes eight times its size: never all of them at once
+    for start in range(0, len(chunk_store), batch):
+        _bulk_insert(conn, "Chunk", [{"id": i, "ticker": c["ticker"], "filing_date": _date_or_none(c.get("filing_date")), "chunk_id": c.get("chunk_id"),
+                                      "text": c["text"], "result_known_date": _date_or_none(c.get("result_known_date")),
+                                      "vec": [float(x) for x in c["vec"]]}
+                                     for i, c in enumerate(chunk_store[start:start + batch], start)])
+    if chunk_store:
+        _set_meta(conn, "chunk_dim", len(chunk_store[0]["vec"]))
+    return {"Chunk": len(chunk_store)}
 
 
 def write_run(db_path, case_graph, flat_graph=None, chunk_store=None, fresh=True):

@@ -298,6 +298,17 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *The model's answers are cached before the checks run*, so changing a check does not mean paying for extraction again.
   - *Headings and tables are not sent to the model.* In the third trial 56% of all records quoted text that is not in the filing;
     nearly all came from chunks without a sentence, where the 8B model invents sales figures (up to 195 records for one heading).
+- **The whole MD&A (December 2026, before any confirmatory run).** Until now only the first 8,000 characters of each MD&A were
+  read, a limit inherited from the notebook. The same text goes to every arm, so the change is the same for all of them:
+  - *`MDA_MAX_CHARS`* is now 400,000, a safety limit that gives a warning when it is hit (0 = no limit, 8000 = as before). The section
+    ends at the next item's heading; a sentence that only mentions "Item 8. Financial Statements" no longer ends it.
+  - *`STATEMENT_MAX_CHARS`* is 100,000. It was 12,000 per filing, which cut off part or all of the balance sheet of banks.
+  - *Coreference* is resolved in blocks of 8,000 characters, and *extraction* reads passages of up to `EXTRACT_PASSAGE_CHARS` (2,000):
+    every action, and at most 8 other facts per passage.
+  - *Cards* show up to 12 actions (was 6), newest filing first (was oldest first), and at most 4 of the 12 metrics are facts from the text.
+  - *`get_chunks`* shows a passage once. It was repeated for every case that holds the filing, which could fill the whole answer.
+  - *A plain rise* in borrowings, loans or deposits is a result, not a financing decision.
+  - `MAX_TEXT_WORKERS` (4) sets how many calls run at once within one filing, for each of the `MAX_POPULATE_WORKERS` firms.
   - *Accounting policies* are dropped before the cut, like the disclaimers. Together they were everything that was read of AUB.
   - What a regulator, a customer or a rival did, standing aims and explanations of a result are situation facts, not actions.
   - `build_quality.json` lists why records were rejected, the action types and 20 sample actions with their quotes. The build warns if one type dominates.

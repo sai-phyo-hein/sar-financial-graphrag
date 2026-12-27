@@ -5,7 +5,6 @@ from types import SimpleNamespace as NS
 import pandas as pd
 import pytest
 
-from sar_financial_graphrag import config as cfg
 from sar_financial_graphrag.graph.quant import pair_yoy, parse_statement_facts, parse_statement_spans, statement_triples
 from sar_financial_graphrag.sec.filings import fiscal_quarter_of, fiscal_year_of
 from sar_financial_graphrag.sec.statements import build_sar_texts, clean_statement_text, comparable_revenues, revenue_value
@@ -65,7 +64,7 @@ def test_every_context_quarter_reaches_the_case_text():
                            "yoy_baseline": f, "target": f}, {})
     for fy, q in labels:
         assert f"=== FY{fy} Q{q} " in sar["situation_text"] and f"=== FY{fy} Q{q} MD&A" in sar["action_text"]
-    assert len(sar["situation_text"]) <= 4 * cfg.MAX_CONTEXT_CHARS + 10
+    assert sar["situation_text"].count("us-gaap_LineItemNumber119") == 4 * 4      # nothing is cut, balance sheets included
 
 
 @pytest.mark.parametrize("fye, period, expected", [

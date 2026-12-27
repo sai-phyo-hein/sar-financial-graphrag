@@ -23,6 +23,7 @@ class RunState:
         # per chunk: text, vec, ticker, filing_date, chunk_id, result_known_date
         self.chunk_store: list[dict] = []
         self.chunk_store_lock = threading.Lock()
+        self.chunk_vecs: dict[str, tuple] = {}    # text -> (text, vec), shared by the chunks of every case with that filing
         # target cases being predicted: "TICKER@T-1" -> {ticker, case_text, sit_tr, act_tr, situation_date, ...}
         self.current_cases: dict[str, dict] = {}
         self.current_cases_lock = threading.Lock()

@@ -1,6 +1,7 @@
 """OpenRouter client: chat + embeddings on one endpoint, with error-class-aware retries."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
 import time
@@ -146,7 +147,8 @@ def or_embed(texts, category="embed"):
         ck = f"emb_{cfg.EMBED_MODEL}_{hashlib.sha256(s.encode('utf-8')).hexdigest()}"
         cached = cache_get(ck)
         if cached is not None:
-            out[i] = np.asarray(cached["v"], dtype=np.float32)
+            out[i] = (np.frombuffer(base64.b64decode(cached["f32"]), dtype="<f4").astype(np.float32) if "f32" in cached
+                      else np.asarray(cached["v"], dtype=np.float32))       # written before December 2026
         else:
             pending.append((i, s, ck))
     for start in range(0, len(pending), EMBED_BATCH_SIZE):
@@ -161,5 +163,5 @@ def or_embed(texts, category="embed"):
             n = np.linalg.norm(v)
             v = v / n if n > 0 else v
             out[idx] = v
-            cache_set(ck, {"v": [float(x) for x in v]})
+            cache_set(ck, {"f32": base64.b64encode(v.astype("<f4").tobytes()).decode()})     # a quarter of the size of a list
     return out

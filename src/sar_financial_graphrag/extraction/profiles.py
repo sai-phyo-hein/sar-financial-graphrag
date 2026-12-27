@@ -34,6 +34,7 @@ import hashlib
 import math
 import re
 
+from .. import config as cfg
 from ..cache import cache_get, cache_set, case_key
 from ..llm import or_chat
 from ..runtime import log_only
@@ -75,6 +76,7 @@ def outcomes(factor):
 
 def profile_input(triples):
     """Pre-T facts only: result-role triples are dropped, and no role headers are added."""
+    from ..sec.statements import cap_text
     from .triples import serialize_triples
     metrics, other = {}, []
     keep = [t for t in triples if (t.get("properties", {}).get("role") or "") != "result"]
@@ -89,7 +91,10 @@ def profile_input(triples):
         metrics.setdefault(t["object"]["name"], []).append((str(p.get("period_end")), length, value, yoy))
     # one line per metric: the same facts as one line per figure, in about a third of the tokens
     lines = [f"{m}: " + "; ".join(f"{d}{k} = {v}{y}" for d, k, v, y in sorted(set(fs))) for m, fs in metrics.items()]
-    return "\n".join([*lines, serialize_triples(other)]).strip()
+    # actions first, so that the cap only drops other facts from the text, oldest filing first
+    other.sort(key=lambda t: t["properties"].get("role") != "action")
+    said = "\n".join(dict.fromkeys(serialize_triples(other).split("\n")))
+    return "\n".join([*lines, cap_text(said, cfg.MAX_CONTEXT_CHARS)]).strip()
 
 
 def _key(x):

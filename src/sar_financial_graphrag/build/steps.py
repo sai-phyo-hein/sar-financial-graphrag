@@ -154,7 +154,7 @@ def _attach_result_statements(ticker, situation_date, result_filing_obj, result_
     with STATE.case_store_lock:
         for c in STATE.case_store:
             if c["ticker"] == ticker and as_date(c["situation_date"]) == sd and not c.get("result_stmt_text"):
-                c["result_stmt_text"] = cap_text(txt, cfg.MAX_CONTEXT_CHARS)
+                c["result_stmt_text"] = cap_text(txt, cfg.STATEMENT_MAX_CHARS) if cfg.STATEMENT_MAX_CHARS else txt
                 c["result_form"] = result_form
                 c["situation_form"] = situation_form
                 c["target_label"] = list(target_label) if target_label else None
@@ -179,7 +179,7 @@ def _extract_case(ticker, cmeta, chain, require_label=False):
     statements, mdna = ([(case_key(ticker, fid, part), text) for fid, text in zip(sar["filing_ids"], sar[parts])]
                         for part, parts in (("statements", "situation_parts"), ("mdna", "action_parts")))
     act_tr = extract_triples(mdna, cmeta, situation_date, cache_key=case_key(ticker, sd, "action_triples"))
-    add_chunks_for_case(ticker, situation_date, result_known, statements + mdna)
+    add_chunks_for_case(ticker, situation_date, result_known, statements, mdna)
     newest_first = sorted(sit_tr, key=lambda t: t["properties"]["period_end"], reverse=True)
     return {"ticker": ticker, "case_text": build_case_text(newest_first, act_tr), "sit_tr": sit_tr, "act_tr": act_tr,
             "situation_date": situation_date, "result_known_date": result_known, "actual": actual, "sar_data": sar,
@@ -279,7 +279,7 @@ def populate(plans=None):
     cached piece by piece. What failed is listed in ``populate.json``; if a service was down, the run stops here,
     before a graph is built without those cases (ALLOW_INCOMPLETE overrides)."""
     plans = plans if plans is not None else STATE.plans
-    for store in (STATE.case_store, STATE.chunk_store, STATE.current_cases):
+    for store in (STATE.case_store, STATE.chunk_store, STATE.chunk_vecs, STATE.current_cases):
         store.clear()
     reps = []
     with Stage("Populating cases (fetch -> SAR text -> chunk -> extract -> embed)", total=len(plans)) as st:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from . import config as cfg
-from .extraction.chunking import chunk_document_two_stage
+from .extraction.chunking import MIN_CHUNK_CHARS, chunk_document_two_stage
 from .llm import or_embed
 from .state import STATE
 from .utils import as_date
@@ -78,19 +78,24 @@ def case_outcome(ticker, filing_date):
                                     for c in STATE.case_store}
     return STATE.case_outcome_index.get((ticker, as_date(filing_date)))
 
-def add_chunks_for_case(ticker, filing_date, result_known_date, filings):
-    """Chunk a case's filing texts, [(cache key or None, text)], reusing each filing's cached layout, and embed
+def add_chunks_for_case(ticker, filing_date, result_known_date, statements, mdna=()):
+    """Chunk a case's filing texts, [(cache key or None, text)] each, reusing each filing's cached layout, and embed
     each chunk (cached by content). Each chunk keeps ticker + filing_date (the case's T-1) so text tools apply the
-    same T-1 clamp as the graph tools."""
-    chunks = [c for key, text in filings for c in chunk_document_two_stage(text, cache_key=f"{key}_chunks" if key else None)]
+    same T-1 clamp as the graph tools. A filing's chunks belong to each case that
+    shares it, but their texts and vectors are held in memory once."""
+    chunks = [c for filings, least in ((statements, 0), (mdna, MIN_CHUNK_CHARS)) for key, text in filings
+              for c in chunk_document_two_stage(text, cache_key=f"{key}_chunks" if key else None, min_chars=least)]
     if not chunks:
         return
-    vecs = [np.asarray(v, dtype=np.float32)
-            for v in or_embed([c["content"][:cfg.MAX_CONTEXT_CHARS] for c in chunks], category="chunk_embed")]
+    held = STATE.chunk_vecs
+    new = list(dict.fromkeys(c["content"] for c in chunks if c["content"] not in held))
+    if new:
+        for text, v in zip(new, or_embed([t[:cfg.MAX_CONTEXT_CHARS] for t in new], category="chunk_embed")):
+            held[text] = (text, np.asarray(v, dtype=np.float32))
     with STATE.chunk_store_lock:
-        for i, (c, v) in enumerate(zip(chunks, vecs), 1):
+        for i, (text, v) in enumerate((held[c["content"]] for c in chunks), 1):
             STATE.chunk_store.append({
-                "text": c["content"],
+                "text": text,
                 "vec": v,
                 "ticker": ticker,
                 "filing_date": filing_date,

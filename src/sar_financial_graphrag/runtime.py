@@ -86,6 +86,19 @@ def run_parallel(fn, items, max_workers, on_done):
             ex.shutdown(wait=False, cancel_futures=True)
             raise
 
+def parallel_map(fn, items, max_workers):
+    """``fn`` over ``items`` in threads, results in order. The first error cancels what has not started and is raised."""
+    items = list(items)
+    if len(items) < 2 or max_workers < 2:
+        return [fn(it) for it in items]
+    with futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = [ex.submit(fn, it) for it in items]
+        try:
+            return [f.result() for f in futs]
+        except BaseException:
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise
+
 def fmt_secs(s):
     s = int(max(0, s))
     if s < 60:

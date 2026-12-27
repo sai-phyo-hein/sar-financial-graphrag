@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import re
 
+from .. import config as cfg
 from ..cache import cache_get, cache_set
 from ..llm import OpenRouterBadRequest, or_chat
-from ..runtime import log_only
+from ..runtime import log_only, parallel_map
 
 _ENC = None
 
@@ -122,7 +123,24 @@ def parse_chunk_ranges(response, section_line_count):
     return valid
 
 
-def chunk_document_two_stage(text, cache_key=None):
+MIN_CHUNK_CHARS = 500     # MD&A: a heading or a one-line table stays with the text next to it
+
+
+def merge_small(contents, min_chars):
+    """Join a chunk shorter than ``min_chars`` to the next one (the last to the one before)."""
+    out = []
+    for c in contents:
+        if out and len(out[-1]) < min_chars:
+            out[-1] += "\n" + c
+        else:
+            out.append(c)
+    if len(out) > 1 and len(out[-1]) < min_chars:
+        last = out.pop()
+        out[-1] += "\n" + last
+    return out
+
+
+def chunk_document_two_stage(text, cache_key=None, min_chars=0):
     """Returns [{chunk_id, content}]. Cached: the stage-2 calls are the expensive part."""
     if cache_key is not None:
         cached = cache_get(cache_key)
@@ -131,8 +149,9 @@ def chunk_document_two_stage(text, cache_key=None):
             return cached
     sections = chunk_into_large_sections(text)
     log_only(f"    [chunk] stage 1: {len(sections)} large section(s)")
-    all_chunks, cid = [], 0
-    for si, section in enumerate(sections, 1):
+
+    def split(numbered_section):
+        si, section = numbered_section
         numbered, lines = number_lines(section)
         user = f"SECTION {si} ({len(lines)} lines):\n{numbered}"
         try:
@@ -141,11 +160,11 @@ def chunk_document_two_stage(text, cache_key=None):
         except OpenRouterBadRequest as e:   # an outage is raised, so the fallback is never cached for one
             log_only(f"    [chunk] section {si} failed ({e}) -- using whole section as one chunk")
             ranges = [{"start": 1, "end": len(lines)}]
-        for r in ranges:
-            content = "\n".join(lines[r["start"] - 1:r["end"]]).strip()
-            if content:
-                cid += 1
-                all_chunks.append({"chunk_id": cid, "content": content})
+        return ["\n".join(lines[r["start"] - 1:r["end"]]).strip() for r in ranges]
+
+    parts = parallel_map(split, enumerate(sections, 1), cfg.MAX_TEXT_WORKERS)
+    contents = merge_small([c for part in parts for c in part if c], min_chars)
+    all_chunks = [{"chunk_id": i, "content": c} for i, c in enumerate(contents, 1)]
     log_only(f"    [chunk] stage 2: {len(all_chunks)} semantic chunk(s) total")
     if cache_key is not None:
         cache_set(cache_key, all_chunks)

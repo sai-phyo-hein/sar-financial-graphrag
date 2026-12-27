@@ -179,13 +179,19 @@ def apply_confirmatory():
     SAMPLING, TARGETS_PER_FIRM, N_HISTORICAL_WINDOWS, N_COHORTS, FIRMS_PER_COHORT = "study", 4, 4, 5, 15
 
 
-MAX_CONTEXT_CHARS = 12000      # cap per text stream fed to the model
+MAX_CONTEXT_CHARS = 12000      # cap on one embedded text (a case or a chunk) and on the text facts given to the profiler
+# How much of each filing is read, for every arm alike. 0 = no limit. The whole MD&A is meant to be used: the limit only
+# stops a filing whose section end is not recognised from being read to its last page, and hitting it gives a warning.
+MDA_MAX_CHARS = _env_int("MDA_MAX_CHARS", 400000)
+STATEMENT_MAX_CHARS = _env_int("STATEMENT_MAX_CHARS", 100000)   # both statements of one filing
+EXTRACT_PASSAGE_CHARS = _env_int("EXTRACT_PASSAGE_CHARS", 2000)  # neighbouring chunks share one extraction call up to this size
 RANDOM_SEED = _env_int("RANDOM_SEED", 42)
 
 # Build the graph even if cases are missing because the SEC or OpenRouter was down during populate.
 ALLOW_INCOMPLETE = _env_bool("ALLOW_INCOMPLETE", False)
 MAX_POPULATE_WORKERS = _env_int("MAX_POPULATE_WORKERS", 4)
 MAX_PREDICT_WORKERS = _env_int("MAX_PREDICT_WORKERS", 4)
+MAX_TEXT_WORKERS = _env_int("MAX_TEXT_WORKERS", 4)     # calls at once within one filing, for each populate worker
 
 # ---- agents (final values from notebook section 7d) -----------------------------------------
 K_PRECEDENT_CASES = 5
@@ -193,7 +199,8 @@ AGENT_MAX_TOOL_CALLS = 10          # 2 seeded + up to 8 free calls
 AGENT_MAX_REPEATS = 2
 AGENT_RESULT_MAX_CHARS = 14000
 CARD_MAX_METRICS = 12
-CARD_MAX_ACTIONS = 6
+CARD_MAX_TEXT_FACTS = 4            # of the metrics shown, how many may be facts from the text
+CARD_MAX_ACTIONS = 12
 CHUNKS_PER_PRECEDENT = 2
 
 # ---- evaluation (pre-registered) ------------------------------------------------------------

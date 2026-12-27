@@ -14,12 +14,13 @@ import numpy as np
 from .. import config as cfg
 from ..cache import cache_get, cache_set
 from ..llm import OpenRouterBadRequest, or_chat, or_embed
-from ..runtime import warn
+from ..runtime import parallel_map, warn
 
 HIGH_CONFIDENCE_THRESHOLD = 0.95
 LLM_REFINEMENT_THRESHOLD = 0.65
 DIGIT_GUARD_THRESHOLD = 0.999
 LLM_PAIR_BATCH = 40
+NEAREST_BLOCK = 512
 _STANDARD_TAG = re.compile(r"us-gaap[_:]\w+$", re.I)
 
 REG_PROMPTS = {
@@ -70,24 +71,23 @@ def parse_pair_decisions(resp, n):
 
 def llm_pair_decisions(kind, pairs):
     """pairs: list of (A_desc, B_desc). Safer to keep separate than to merge wrongly."""
-    out = []
-    for start in range(0, len(pairs), LLM_PAIR_BATCH):
-        batch = pairs[start:start + LLM_PAIR_BATCH]
+    def decide(batch):
         user = "Pairs:\n" + "\n".join(f"{i+1}. A: {a}\n   B: {b}" for i, (a, b) in enumerate(batch))
         key = "resolve_" + hashlib.sha256(f"{cfg.CHAT_MODEL}\n{REG_PROMPTS[kind]}\n{user}".encode()).hexdigest()
         hit = cache_get(key)
         if hit is not None:
-            out.extend((bool(same), side) for same, side in hit)
-            continue
+            return [(bool(same), side) for same, side in hit]
         try:
             resp, _ = or_chat(REG_PROMPTS[kind], user, category="resolve", max_tokens=8 * len(batch) + 32)
             decided = parse_pair_decisions(resp, len(batch))
             cache_set(key, decided)
-            out.extend(decided)
+            return decided
         except OpenRouterBadRequest as e:
             warn(f"[resolve/{kind}] request rejected ({e}) -- keeping {len(batch)} pair(s) separate")
-            out.extend([(False, "B")] * len(batch))
-    return out
+            return [(False, "B")] * len(batch)
+
+    batches = [pairs[i:i + LLM_PAIR_BATCH] for i in range(0, len(pairs), LLM_PAIR_BATCH)]
+    return [d for part in parallel_map(decide, batches, cfg.MAX_POPULATE_WORKERS * cfg.MAX_TEXT_WORKERS) for d in part]
 
 
 class Registry:
@@ -121,18 +121,31 @@ class Registry:
             cid = self._alias[cid]
         return cid
 
-    def _nearest(self, v):
-        if not self.vecs:
-            return None, -1.0
+    def _matrix(self):
         n = len(self.vecs)
         if self._mat is None or len(self._mat) < n:   # grow by doubling: rebuilding it per name is quadratic
-            self._mat, self._filled = np.empty((max(1024, 2 * n), len(v)), dtype=np.float32), 0
+            self._mat, self._filled = np.empty((max(1024, 2 * n), len(self.vecs[0])), dtype=np.float32), 0
         if self._filled < n:
             self._mat[self._filled:n] = self.vecs[self._filled:n]
             self._filled = n
-        sims = self._mat[:n] @ v
+        return self._mat[:n]
+
+    def _nearest_of_block(self, vecs):
+        """The nearest known name of each vector as (index, similarity), in one matrix product: name by name, the
+        100,000 names of a full study take the better part of an hour."""
+        if not self.vecs:
+            return [(None, -1.0)] * len(vecs)
+        sims = np.stack(vecs) @ self._matrix().T
+        best = sims.argmax(axis=1)
+        return [(int(j), float(row[j])) for j, row in zip(best, sims)]
+
+    def _nearest(self, v, known, n_known):
+        """``known`` is the answer among the first ``n_known`` names; the ones added since are compared here."""
+        if len(self.vecs) == n_known:
+            return known
+        sims = self._matrix()[n_known:] @ v
         j = int(np.argmax(sims))
-        return j, float(sims[j])
+        return (n_known + j, float(sims[j])) if sims[j] > known[1] else known
 
     @staticmethod
     def _desc(name, label):
@@ -152,12 +165,16 @@ class Registry:
             # several labels can share one name; embed each name once
             todo_names = list(dict.fromkeys(n for n, _ in todo))
             vec_by_name = dict(zip(todo_names, self._embed(todo_names)))
-            for name, label in todo:
+            known = {}
+            for i, (name, label) in enumerate(todo):
+                if i % NEAREST_BLOCK == 0:
+                    names, n_known = list(dict.fromkeys(n for n, _ in todo[i:i + NEAREST_BLOCK])), len(self.vecs)
+                    known = dict(zip(names, self._nearest_of_block([np.asarray(vec_by_name[n], dtype=np.float32) for n in names])))
                 if name in self.cache:
                     continue
                 v = np.asarray(vec_by_name[name], dtype=np.float32)
                 # a standard tag is a metric of its own, however similar another name is; other names may join it
-                j, sim = (None, -1.0) if _STANDARD_TAG.match(name) else self._nearest(v)
+                j, sim = (None, -1.0) if _STANDARD_TAG.match(name) else self._nearest(v, known[name], n_known)
                 has_digit = bool(re.search(r"\d", name)) or (j is not None and j >= 0 and re.search(r"\d", self.names[j]))
                 auto = DIGIT_GUARD_THRESHOLD if has_digit else self.high
                 if j is not None and j >= 0 and sim >= auto:
@@ -179,9 +196,10 @@ class Registry:
         if pending:
             pairs = [(self._desc(self.names[self.canon(t)], self.labels[self.canon(t)]), self._desc(n, lab))
                      for (_c, t, _s, n, lab) in pending]
+            latest = {d["cid"]: d for d in self.decisions}
             for (cid, t, _sim, name, label), (same, canonv) in zip(pending, self._decide(self.kind, pairs)):
                 t = self.canon(t)
-                rec = next(d for d in reversed(self.decisions) if d["cid"] == cid and d["kind"] == self.kind)
+                rec = latest[cid]
                 if not same:
                     rec["method"] = "llm_reject"
                     continue

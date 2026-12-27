@@ -163,6 +163,11 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
     sit = sorted([kv for kv in rows.items() if kv[1]["role"] not in ("action", "result")], key=_score)
     act = sorted([kv for kv in rows.items() if kv[1]["role"] == "action"], key=_score)
     res = sorted([kv for kv in rows.items() if kv[1]["role"] == "result"], key=_score) if outcome is not None else []
+    # facts from the text ("Belbuca revenue") must not push the statement figures off the card
+    extra = {name for name, _ in [kv for kv in sit if not kv[1]["stmt"]][cfg.CARD_MAX_TEXT_FACTS:]}
+    n_stmt = sum(r["stmt"] for _, r in sit)
+    if n_stmt + cfg.CARD_MAX_TEXT_FACTS >= max_metrics:
+        sit = [kv for kv in sit if kv[0] not in extra]
     sit, act = sit[:max_metrics], act[:max_actions]
     if shuffle is not None:
         # chosen by true role first, so this arm sees exactly the facts the other graph arms see

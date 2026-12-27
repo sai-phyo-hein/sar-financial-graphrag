@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import re
 
+from .. import config as cfg
 from ..cache import cache_get, cache_set
 from ..llm import OpenRouterBadRequest, or_chat
-from ..runtime import log_only
+from ..runtime import log_only, parallel_map
 from ..sec.filings import format_company_metadata
 
 PRONOUN_RESOLUTION_SYSTEM_PROMPT = """You will be given NUMBERED lines from a financial filing (format:
@@ -76,27 +77,49 @@ def apply_replacements(lines, instructions):
     return skipped
 
 
+PRONOUN_BLOCK_CHARS = 8000     # one call answers for about this much text: its reply has room for every edit in it
+
+
+def _blocks(lines):
+    """Runs of whole lines of about PRONOUN_BLOCK_CHARS."""
+    out, size = [[]], 0
+    for ln in lines:
+        if out[-1] and size + len(ln) > PRONOUN_BLOCK_CHARS:
+            out.append([])
+            size = 0
+        out[-1].append(ln)
+        size += len(ln) + 1
+    return out
+
+
 def resolve_pronouns(text, company_metadata, cache_key=None):
-    """Falls back to the original text if the model rejects the request. Cached."""
+    """The text with the same lines, block by block. A block the model rejects keeps its original text. Cached."""
     if not text or not text.strip():
         return text
     if cache_key is not None:
         cached = cache_get(cache_key)
         if cached is not None:
             return cached["text"]
-    lines = text.split("\n")
-    numbered = "\n".join(f"[{i+1:04d}] {ln}" for i, ln in enumerate(lines))
-    user = f"COMPANY CONTEXT:\n{format_company_metadata(company_metadata)}\n\nNUMBERED TEXT:\n{numbered}"
-    try:
-        response, _ = or_chat(PRONOUN_RESOLUTION_SYSTEM_PROMPT, user, category="pronoun", max_tokens=2000)
-        instructions = parse_replacement_instructions(response, len(lines))
+    ctx = format_company_metadata(company_metadata)
+
+    def resolve(lines):
+        """-> (lines, edits applied, edits skipped, rejected)"""
+        if not re.search(r"[a-z]{2}", "".join(lines)):
+            return lines, 0, 0, False
+        numbered = "\n".join(f"[{i+1:04d}] {ln}" for i, ln in enumerate(lines))
+        try:
+            response, _ = or_chat(PRONOUN_RESOLUTION_SYSTEM_PROMPT, f"COMPANY CONTEXT:\n{ctx}\n\nNUMBERED TEXT:\n{numbered}",
+                                  category="pronoun", max_tokens=2000)
+        except OpenRouterBadRequest as e:   # an outage is raised: the case is then redone, not stored unresolved
+            log_only(f"    pronoun resolution failed ({e}) -- using original text")
+            return lines, 0, 0, True
+        instructions, lines = parse_replacement_instructions(response, len(lines)), list(lines)
         skipped = apply_replacements(lines, instructions)
-        log_only(f"    pronoun resolution: {len(instructions) - skipped} replacement(s) applied"
-                 + (f", {skipped} skipped (text not found on named line)" if skipped else ""))
-        resolved = "\n".join(lines)
-        if cache_key is not None:
-            cache_set(cache_key, {"text": resolved})
-        return resolved
-    except OpenRouterBadRequest as e:   # an outage is raised: the case is then redone, not stored unresolved
-        log_only(f"    pronoun resolution failed ({e}) -- using original text")
-        return text
+        return lines, len(instructions) - skipped, skipped, False
+
+    done = parallel_map(resolve, _blocks(text.split("\n")), cfg.MAX_TEXT_WORKERS)
+    log_only(f"    pronoun resolution: {sum(d[1] for d in done)} replacement(s) applied, {sum(d[2] for d in done)} skipped (text not found on named line)")
+    resolved = "\n".join(ln for d in done for ln in d[0])
+    if cache_key is not None and not any(d[3] for d in done):
+        cache_set(cache_key, {"text": resolved})
+    return resolved

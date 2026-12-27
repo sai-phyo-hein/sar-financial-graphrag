@@ -213,15 +213,18 @@ def test_merge_decisions_are_paid_for_once(tmp_path, monkeypatch):
     assert len(calls) == 1
 
 
-def test_nearest_matches_a_plain_scan_while_the_registry_grows():
+def test_nearest_matches_a_plain_scan_while_the_registry_grows(monkeypatch):
+    monkeypatch.setattr(registry, "NEAREST_BLOCK", 100)
     rng = np.random.default_rng(0)
-    r = registry.Registry("entity")
-    for i in range(1500):
-        v = rng.normal(size=8).astype(np.float32)
-        if i % 97 == 1:
-            sims = np.asarray(r.vecs) @ v
-            assert r._nearest(v) == (int(np.argmax(sims)), pytest.approx(float(sims.max()), abs=1e-5))
-        r.vecs.append(v)
+    names = ["n" + "".join(chr(97 + int(d)) for d in str(i)) for i in range(1500)]
+    vecs = {n: v / np.linalg.norm(v) for n, v in zip(names, rng.normal(size=(1500, 8)).astype(np.float32))}
+    r = registry.Registry("entity", high=2.0, low=2.0, embed=lambda ns: [vecs[n] for n in ns])     # every name stays a new one
+    r.resolve(names[:700])
+    r.resolve(names)
+    for i in range(1, 1500, 97):
+        sims = np.stack([vecs[n] for n in names[:i]]) @ vecs[names[i]]
+        assert r.decisions[i]["nearest"] == names[int(sims.argmax())]
+        assert r.decisions[i]["similarity"] == pytest.approx(float(sims.max()), abs=1e-3)
 
 
 def test_local_snapshots_leave_out_the_cache(fake_world, monkeypatch):

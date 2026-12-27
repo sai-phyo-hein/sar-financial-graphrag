@@ -21,7 +21,9 @@ from ..graph.ladybug_store import connect, get_meta, rows
 from ..llm import or_embed
 from ..utils import as_date
 from .explore import (
+    CASES_PER_PASSAGE,
     chunks_none,
+    distinct_passages,
     kind_label,
     not_found,
     render_chunks,
@@ -249,11 +251,15 @@ def tool_get_chunks(lv, entity, query=None, ticker=None, k=3, offset=0, max_char
         qtext = f"{qtext} revenue results, growth drivers and outlook"
     qv = [float(x) for x in or_embed([qtext], category="tool_chunk_query")[0]]
     dim = _chunk_dim(lv)
-    res = lv.q(f"MATCH (c:Chunk) WHERE {w} "
-               "OPTIONAL MATCH (s:SarCase) WHERE s.ticker = c.ticker AND s.situation_date = c.filing_date "
-               f"WITH c, s, array_cosine_similarity(CAST(c.vec AS DOUBLE[{dim}]), CAST($qv AS DOUBLE[{dim}])) AS sim "
-               f"RETURN sim, {_CHUNK_OUT} ORDER BY sim DESC, c.id SKIP $skip LIMIT $lim",
-               ticker=ticker or "", qt=lv.query_ticker, qv=qv, skip=int(offset), lim=int(k))
+    # Two steps: joining the cases first carries every vector through the join, minutes per call on a full study.
+    ranked = lv.q(f"MATCH (c:Chunk) WHERE {w} "
+                  f"RETURN c.id AS id, array_cosine_similarity(CAST(c.vec AS DOUBLE[{dim}]), CAST($qv AS DOUBLE[{dim}])) AS sim "
+                  "ORDER BY sim DESC, id LIMIT $lim",
+                  ticker=ticker or "", qt=lv.query_ticker, qv=qv, lim=(int(offset) + int(k)) * CASES_PER_PASSAGE)
+    found = {r["id"]: r for r in lv.q("MATCH (c:Chunk) WHERE c.id IN $ids "
+                                      "OPTIONAL MATCH (s:SarCase) WHERE s.ticker = c.ticker AND s.situation_date = c.filing_date "
+                                      f"RETURN {_CHUNK_OUT}", ids=[r["id"] for r in ranked])}
+    res = distinct_passages([{**found[r["id"]], "sim": r["sim"]} for r in ranked])[int(offset):int(offset) + int(k)]
     window = [(r["sim"], r, (r["case_outcome"], r["case_rk"]) if r["case_id"] is not None else None) for r in res]
     return render_chunks(window, n_eligible, qtext, lv.query_ticker, lv.qd, ticker, current, offset, k, max_chars)
 

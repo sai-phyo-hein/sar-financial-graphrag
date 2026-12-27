@@ -13,12 +13,14 @@ from .. import config as cfg
 from ..cache import cache_get, cache_set
 from ..graph.taxonomy import _ACTION_RX, ACTION_TAXONOMY, classify_action
 from ..llm import or_chat
-from ..runtime import log_only
+from ..runtime import log_only, parallel_map
 from ..sec.filings import format_company_metadata
-from .chunking import chunk_document_two_stage, number_lines
+from .chunking import MIN_CHUNK_CHARS, chunk_document_two_stage, number_lines
 from .pronouns import resolve_pronouns
 
 TRIPLE_END_MARKER = "<END>"
+
+MAX_FACTS_PER_PASSAGE = 8      # a small model otherwise lists every noun phrase of a long passage
 
 # The extractor reads MD&A only (the statements are parsed exactly). It separates what the company DID from what it
 # describes, and must quote the words that say so: a small model copies the prompt's examples onto everything unless
@@ -38,7 +40,7 @@ F|KIND|VERB|OBJECT|LABEL|QUOTE    any other business fact: what drove a result, 
 - QUOTE is the 5 to 25 consecutive words of the passage that state it, copied exactly.
 
 A rise or fall in sales, costs or profit is NOT an action: its cause is an F record. What may, could or might happen is
-neither. Disclaimers, accounting policies, definitions, tables and headings give no records. Many passages give none:
+neither. List every A record, but at most {MAX_FACTS_PER_PASSAGE} F records: the ones that say most about the business. Disclaimers, accounting policies, definitions, tables and headings give no records. Many passages give none:
 then output only {TRIPLE_END_MARKER}.
 After the last record output a line with only {TRIPLE_END_MARKER}. No other text.
 
@@ -78,6 +80,7 @@ _AUXILIARY = {"we", "have", "has", "had", "will", "to", "be", "been", "is", "are
 # decisions only if their object is one: "INCREASED | prices" is, "INCREASED | net sales" is not
 _RISE_OR_FALL = re.compile(r"(?:rais|lower|cut|reduc|increas)\w*$")
 _DECIDED_AMOUNT = re.compile(r"pric|dividend|guidance|outlook|store|plant|facilit|branch|capacity|workforce|headcount|position|debt|borrow|loan|credit", re.I)
+_BALANCE = re.compile(r"debt|borrow|loan|credit|deposit", re.I)       # "total borrowings increased" is a result
 _FILING_YEAR = re.compile(r"=== .*? \((\d{4})-\d\d-\d\d\) ===")
 
 
@@ -165,7 +168,8 @@ def checked(triple, chunk_text, filing_year=None, company=""):
         if by_quote == "OTHER_ACTION":
             by_quote = claimed if claimed in ACTION_TAXONOMY and _ACTION_RX[claimed].search(quote) else classify_action("", quote)
         if main in spoken and _DECISION_VERB.match(main):
-            atype = by_quote if not _RISE_OR_FALL.match(main) or _DECIDED_AMOUNT.search(name) else None
+            decided = _DECIDED_AMOUNT.search(name) and not (main.startswith("increas") and _BALANCE.search(name))
+            atype = by_quote if not _RISE_OR_FALL.match(main) or decided else None
         elif by_quote != "OTHER_ACTION":        # the model's verb is no use: take the quote's own, if it says "acquired"
             m = _ACTION_RX[by_quote].search(quote)
             words = _tokens(m.group(0) + re.match(r"\w*", quote[m.end():]).group(0)) if m else []
@@ -245,6 +249,43 @@ def _extract_chunk_content(content, ctx, ticker, chunk_id, budget=None, depth=0,
     return out
 
 
+def passages(chunks, max_chars):
+    """What the extractor reads per call: [[(chunk_id, text), ...]]. Chunks with prose are cut at line ends into pieces
+    of up to ``max_chars``, and neighbouring pieces share a call up to that size: the prompt is longer than most chunks."""
+    out, size = [], 0
+    for ch in chunks:
+        if not has_prose(ch["content"]):
+            continue
+        pieces, buf = [], ""
+        for ln in ch["content"].split("\n"):
+            if buf and len(buf) + len(ln) > max_chars:
+                pieces.append(buf)
+                buf = ""
+            buf += ("\n" if buf else "") + ln
+        for piece in filter(str.strip, [*pieces, buf]):
+            if not out or size + len(piece) > max_chars:
+                out.append([])
+                size = 0
+            out[-1].append((ch["chunk_id"], piece))
+            size += len(piece)
+    return out
+
+
+def _extract_passage(passage, ctx, ticker):
+    """Records of one passage, each with the id of the chunk its quote is from, and at most MAX_FACTS_PER_PASSAGE
+    different facts beside the actions."""
+    out, facts = [], set()
+    for rec in _extract_chunk_content("\n".join(t for _, t in passage), ctx, ticker, passage[0][0]):
+        p = rec["properties"]
+        if p["role"] != "action":
+            facts.add(rec["object"]["name"].lower())
+            if len(facts) > MAX_FACTS_PER_PASSAGE:
+                continue
+        p["chunk_id"] = next((cid for cid, t in passage if quote_is_in(p["quote"], t)), passage[0][0])
+        out.append(rec)
+    return out
+
+
 def extract_filing(text, company_metadata, cache_key=None):
     """One filing's MD&A: (checked triples, chunks as the extractor saw them, Counter of extracted / rejected / why).
     What the model answered is cached per filing; the checks run on it every time, so changing a check costs
@@ -254,7 +295,7 @@ def extract_filing(text, company_metadata, cache_key=None):
         return [], [], Counter()
     hit = cache_get(f"{cache_key}_records") if cache_key else None
     if hit is None:
-        raw = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
+        raw = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None, min_chars=MIN_CHUNK_CHARS)
         lines = resolve_pronouns("\n".join(c["content"] for c in raw), company_metadata,
                                  cache_key=f"{cache_key}_resolved" if cache_key else None).split("\n")
         chunks, pos = [], 0
@@ -263,8 +304,8 @@ def extract_filing(text, company_metadata, cache_key=None):
             chunks.append({"chunk_id": c["chunk_id"], "content": "\n".join(lines[pos:pos + n])})
             pos += n
         ctx, ticker = format_company_metadata(company_metadata), company_metadata.get("ticker", "UNKNOWN")
-        hit = {"chunks": chunks, "records": [rec for ch in chunks if has_prose(ch["content"]) for rec in
-                                             _extract_chunk_content(ch["content"], ctx, ticker, ch["chunk_id"])]}
+        found = parallel_map(lambda p: _extract_passage(p, ctx, ticker), passages(chunks, cfg.EXTRACT_PASSAGE_CHARS), cfg.MAX_TEXT_WORKERS)
+        hit = {"chunks": chunks, "records": [rec for recs in found for rec in recs]}
         if cache_key is not None:
             cache_set(f"{cache_key}_records", hit)
     source = {c["chunk_id"]: c["content"] for c in hit["chunks"]}
@@ -281,7 +322,8 @@ def extract_filing(text, company_metadata, cache_key=None):
 
 
 def extract_triples(filings, company_metadata, file_date, cache_key=None):
-    """One case's triples from its filings, [(cache key or None, text)]. ``file_date`` is the case's T-1 and
+    """One case's triples from its filings, [(cache key or None, text)] oldest first; the triples come newest filing
+    first, because the card and the case text show the first ones. ``file_date`` is the case's T-1 and
     chunk ids run through the case. With ``cache_key``, what the extractor read and rejected is kept for the checks."""
     triples, chunks, counts = [], [], Counter()
     for key, text in filings:
@@ -289,8 +331,8 @@ def extract_triples(filings, company_metadata, file_date, cache_key=None):
         base = len(chunks)
         ids = {c["chunk_id"]: base + i for i, c in enumerate(chs, 1)}
         chunks += [{**c, "chunk_id": ids[c["chunk_id"]]} for c in chs]
-        triples += [{**t, "properties": {**t["properties"], "file_date": str(file_date), "chunk_id": ids[t["properties"]["chunk_id"]]}}
-                    for t in got]
+        triples = [{**t, "properties": {**t["properties"], "file_date": str(file_date), "chunk_id": ids[t["properties"]["chunk_id"]]}}
+                   for t in got] + triples
         counts.update(n)
     if cache_key is not None:
         cache_set(f"{cache_key}_chunks", chunks)
@@ -314,7 +356,8 @@ def serialize_triples(triples):
 
 def build_case_text(situation_triples, action_triples):
     """The retrieval text, embedded once per case (identical for every arm). Each half has its own cap, so a
-    long situation can't push the actions out."""
+    long situation can't push the actions out, and in the second half what the company did comes before other facts."""
+    action_triples = sorted(action_triples, key=lambda t: t.get("properties", {}).get("role") != "action")
     cap = cfg.MAX_CONTEXT_CHARS // 2 - 20
     return ("SITUATION:\n" + serialize_triples(situation_triples)[:cap]
             + "\n\nACTION:\n" + serialize_triples(action_triples)[:cap])

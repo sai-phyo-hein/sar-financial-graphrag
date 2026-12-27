@@ -368,8 +368,19 @@ def tool_get_chunks(entity, query_ticker, query_situation_date, query=None, tick
         qtext = f"{qtext} revenue results, growth drivers and outlook"
     qv = or_embed([qtext], category="tool_chunk_query")[0]
     scored = sorted(((float(np.dot(qv, c["vec"])), c) for c in eligible), key=lambda x: x[0], reverse=True)
-    window = [(sim, c, case_outcome(c["ticker"], c["filing_date"])) for sim, c in scored[offset:offset + k]]
+    best = distinct_passages([{**c, "sim": sim} for sim, c in scored[:(offset + k) * CASES_PER_PASSAGE]])[offset:offset + k]
+    window = [(c["sim"], c, case_outcome(c["ticker"], c["filing_date"])) for c in best]
     return render_chunks(window, len(eligible), qtext, query_ticker, qd, ticker, current, offset, k, max_chars)
+
+
+CASES_PER_PASSAGE = 8      # a filing is part of up to 8 stored windows of its firm
+
+
+def distinct_passages(ranked):
+    """The ranked chunks without repeats: a filing's text is stored for each case that holds the filing, so the best
+    passage would otherwise fill the whole answer. The earliest case is kept, whose outcome has been public the longest."""
+    seen = set()
+    return [c for c in ranked if (key := (c["ticker"], c["text"])) not in seen and not seen.add(key)]
 
 
 def chunks_none(ticker, qd):

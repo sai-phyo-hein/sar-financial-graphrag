@@ -109,6 +109,11 @@ _SEP = r"[\s.:|\u2010-\u2015-]*"          # "Item 2.", "ITEM 2 \u2013", "Item 2:
 _MDA_START = re.compile(rf"item\s*([27]){_SEP}management.{{0,2}}s\s+discussion", re.I)
 _MDA_END = {"7": rf"item\s*7a{_SEP}quantitative|item\s*8{_SEP}(?:consolidated\s+)?financial\s+statements",
             "2": rf"item\s*3{_SEP}quantitative|item\s*4{_SEP}controls"}
+_LINE = r"^[ \t|#*]*(?:part\s+i+\b[\s,.|\u2010-\u2015-]*)?"      # a heading starts its line; "see Item 8. Financial Statements" does not
+# where a section whose own end is missing stops at the latest: any later part of the report
+_NEXT_PART = re.compile(r"^[ \t|#*]*(?:item\s*(?:1|1a|3|4|5|6|7a|8|9|9a)\s*[.:|\u2010-\u2015-]|part\s+ii\b|signatures?\s*$|report\s+of\s+independent\s+registered"
+                        r"|(?:condensed\s+)?(?:consolidated\s+)?(?:balance\s+sheets?|statements?\s+of\s+(?:income|operations|earnings))[^\n.]{0,40}$"
+                        r"|notes\s+to\s+(?:the\s+)?(?:condensed\s+|unaudited\s+)*consolidated\s+financial\s+statements[^\n.]{0,40}$)", re.I | re.M)
 MIN_MDA_CHARS = 1500                     # a table-of-contents row is a line or two; no real section is this short
 
 
@@ -158,27 +163,38 @@ def drop_disclaimers(text, policies=True):
     return drop_disclaimers(text, policies=False) if policies and len(kept) < MIN_MDA_CHARS < len(text) else kept
 
 
-def extract_mda_text(filing_obj, max_chars=8000):
+def _section_end(full, start, end_rx):
+    """(position, True if it is the section's own end). The next item's heading ends the section. A sentence that only
+    mentions that item ("see Item 8. Financial Statements", in most 10-Ks) does not, unless nothing else is found."""
+    m = re.compile(f"{_LINE}(?:{end_rx})", re.I | re.M).search(full, start)
+    if m:
+        return m.start(), True
+    m = _NEXT_PART.search(full, start + MIN_MDA_CHARS) or re.compile(end_rx, re.I).search(full, start + MIN_MDA_CHARS)
+    return (m.start(), False) if m else (len(full), False)
+
+
+def extract_mda_text(filing_obj, max_chars=None):
     """The MD&A section. The title also appears in the table of contents and in cross-references (a 10-Q
     often points to "Item 7. Management's Discussion" of the last 10-K), so among the places where it
     starts a line the one followed by the longest section wins. A contents row never beats a real section,
-    even one whose end is not recognised. Disclaimers are dropped before the cut to ``max_chars``."""
+    even one whose end is not recognised. Disclaimers are dropped before the cut to ``max_chars``
+    (default ``MDA_MAX_CHARS``, 0 = no limit)."""
+    max_chars = cfg.MDA_MAX_CHARS if max_chars is None else max_chars
     full = filing_obj.doc.text()
     found = []
     for m in _MDA_START.finditer(full):
-        end = re.search(_MDA_END[m.group(1)], full[m.end():], re.I)
-        stop = m.end() + end.start() if end else len(full)
+        stop, own_end = _section_end(full, m.end(), _MDA_END[m.group(1)])
         heading = not full[full.rfind("\n", 0, m.start()) + 1:m.start()].strip(" \t|#*")
-        found.append((stop - m.start() >= MIN_MDA_CHARS, heading, end is not None, stop - m.start(), m.start(), stop))
+        found.append((stop - m.start() >= MIN_MDA_CHARS, heading, own_end, stop - m.start(), m.start(), stop))
     if not found or not max(found)[0]:     # no item number at the section itself: its title alone on a line
         for m in re.finditer(r"^[ \t|#*]*management.{0,2}s\s+discussion\s+and\s+analysis[^\n\d]*$", full, re.I | re.M):
-            end = re.search("|".join(_MDA_END.values()), full[m.end():], re.I)
-            stop = m.end() + end.start() if end else len(full)
-            found.append((stop - m.start() >= MIN_MDA_CHARS, True, end is not None, stop - m.start(), m.start(), stop))
+            stop, own_end = _section_end(full, m.end(), "|".join(_MDA_END.values()))
+            found.append((stop - m.start() >= MIN_MDA_CHARS, True, own_end, stop - m.start(), m.start(), stop))
     if not found:
-        return full[8000:8000 + max_chars]
+        return full[8000:16000]                # no MD&A found: a sample past the cover pages, never the whole report
     *_, start, stop = max(found)
-    return drop_disclaimers(full[start:stop])[:max_chars]
+    text = drop_disclaimers(full[start:stop])
+    return cap_text(text, max_chars) if max_chars else text
 
 _PERIOD_COLUMN = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:\s*\((\w+)\))?$")
 
@@ -272,8 +288,8 @@ def cap_text(text, limit):
 
 def build_sar_texts(filing_chain, company_metadata):
     """Situation/Action text over the 4 consecutive quarters before T, oldest-first
-    (T-4 ... T-1), each block tagged with its fiscal (year, quarter). MAX_CONTEXT_CHARS caps each
-    FILING, so the newest quarters are never cut off.
+    (T-4 ... T-1), each block tagged with its fiscal (year, quarter). STATEMENT_MAX_CHARS and
+    MDA_MAX_CHARS cap each FILING, so the newest quarters are never cut off; a cut gives a warning.
 
     revenue_prev = N (T-8), revenue_n = S (T-4), revenue_next = T.
     """
@@ -288,10 +304,17 @@ def build_sar_texts(filing_chain, company_metadata):
         except Exception as e:
             reraise_if_unreachable(e)
             log_only(f"    {tag} balance sheet unavailable: {e}")
-        situation_parts.append(cap_text(block, cfg.MAX_CONTEXT_CHARS))
+        who = f"{company_metadata.get('ticker', '?')} {tag}"
+        if cfg.STATEMENT_MAX_CHARS and len(block) > cfg.STATEMENT_MAX_CHARS:
+            warn(f"{who}: statements cut from {len(block)} to {cfg.STATEMENT_MAX_CHARS} characters (STATEMENT_MAX_CHARS)")
+            block = cap_text(block, cfg.STATEMENT_MAX_CHARS)
+        situation_parts.append(block)
         mda = extract_mda_text(fobj)
         if len(mda) < MIN_MDA_CHARS:
-            warn(f"{company_metadata.get('ticker', '?')} {tag}: only {len(mda)} characters of MD&A found, so this filing gives almost no actions")
+            warn(f"{who}: only {len(mda)} characters of MD&A found, so this filing gives almost no actions")
+        elif cfg.MDA_MAX_CHARS and len(mda) > 0.98 * cfg.MDA_MAX_CHARS:
+            warn(f"{who}: MD&A cut at {cfg.MDA_MAX_CHARS} characters (MDA_MAX_CHARS); its end was probably not recognised")
+        log_only(f"    {who}: {len(mda)} characters of MD&A")
         action_parts.append(f"=== {tag} MD&A ({as_date(f.filing_date)}) ===\n{mda}")
     rev_prev, rev_n, rev_next = comparable_revenues(
         read_report(filing_chain["naive_baseline"]), read_report(filing_chain["yoy_baseline"]), read_report(filing_chain["target"]))
