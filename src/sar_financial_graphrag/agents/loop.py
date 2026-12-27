@@ -1,0 +1,345 @@
+"""The agent loop (text protocol, notes-as-memory, seeded context, grounded decisions).
+
+Protocol, parsed from the model's text (no native tool calling):
+
+* ``CALL|tool|k=v;k=v``   -- run a tool; the raw result is shown ONCE and must be summarised
+* ``NOTE|...``            -- the summary; NOTES are the agent's only memory
+* ``DECIDE|yes|no|abstain|<reason>``
+
+Four arms differ in tools and role visibility (H2 = sar vs untyped is the proposal's hypothesis H; H1 = untyped vs plaintext is a baseline step):
+
+* plaintext    -- text chunks only
+* analogical   -- DeFine-style factor profiles, analogues by profile similarity (no graph, no roles)
+* simple_graph -- graph tools, ROLE-BLIND
+* sar_graph    -- graph tools, roles shown ([SITUATION] / [ACTION])
+
+Every arm is seeded with (1) the target's own situation and (2) the same K precedent cases.
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import re
+
+from .. import config as cfg
+from ..llm import or_chat
+from ..runtime import warn
+from ..utils import as_date
+from .cards import YEAR_RE
+from .case_tools import tool_compare, tool_precedent_cases, tool_precedent_chunks, tool_situation
+from .explore import tool_get_chunks, tool_neighbors, tool_path, tool_precedent_metrics, tool_precedents, tool_scan_entities
+from .prompts import agent_system_prompt
+
+SEEDED = {
+    "plaintext": [("get_chunks", {"query": "revenue results, year-over-year change, growth drivers and outlook",
+                                  "ticker": "{TICKER}", "current": "yes", "k": "4"}),
+                  ("precedent_chunks", {"query": "revenue results, year-over-year change and outcome"})],
+    "analogical": [("profile", {}), ("analogues", {})],
+    "simple_graph": [("situation", {}), ("precedent_cases", {})],
+    "sar_graph": [("situation", {}), ("precedent_cases", {})],
+}
+
+AGENT_CONFIGS = {
+    # text tools only (clean modality split: text access vs structure access)
+    "plaintext": {"kind": "plaintext", "strip_roles": True,
+                  "allowed": {"get_chunks", "precedent_chunks"}},
+    # DeFine-style published baseline: factor profiles, analogues by profile similarity; no graph, no roles
+    "analogical": {"kind": "analogical", "strip_roles": True, "allowed": {"profile", "analogues"}},
+    "simple_graph": {"kind": "simple", "strip_roles": True,
+                     "allowed": {"situation", "precedent_cases", "compare", "neighbors", "precedents",
+                                 "precedent_metrics", "path", "scan_entities"}},
+    "sar_graph": {"kind": "sar", "strip_roles": False,
+                  "allowed": {"situation", "precedent_cases", "compare", "neighbors", "precedents",
+                              "precedent_metrics", "path", "scan_entities"}},
+}
+
+
+# ---------- protocol parsing ----------------------------------------------------------------
+def parse_agent_line(text):
+    """First CALL/NOTE/DECIDE line in the model's output (tolerant of surrounding prose)."""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if line.startswith(("CALL|", "NOTE|", "DECIDE|")):
+            return line
+    return None
+
+
+def parse_decision(text):
+    """Lenient yes/no extraction: DECIDE|x, then 'decide/final/answer: x', then a leading
+    yes/no, then WORD-BOUNDARIED yes/no counts ('not'/'cannot' never read as 'no').
+    Ambiguous -> None."""
+    if not text:
+        return None
+    low = text.strip().lower()
+    m = re.search(r"decide\s*\|\s*(yes|no)\b", low)
+    if m:
+        return m.group(1)
+    m = re.search(r"(?:decide|final|answer)\s*[:|]?\s*(yes|no)\b", low)
+    if m:
+        return m.group(1)
+    m = re.match(r"\s*(yes|no)\b", low)
+    if m:
+        return m.group(1)
+    yes_n, no_n = len(re.findall(r"\byes\b", low)), len(re.findall(r"\bno\b", low))
+    if yes_n and not no_n:
+        return "yes"
+    if no_n and not yes_n:
+        return "no"
+    return None
+
+
+def parse_kv(argstr):
+    kv = {}
+    for pair in argstr.split(";"):
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            k, v = k.strip(), v.strip()
+            if k and v:
+                kv[k] = v
+    return kv
+
+
+# ---------- tool routing ----------------------------------------------------------------------
+def _lb_tools():
+    from . import explore_ladybug
+    return explore_ladybug
+
+
+def _is_ladybug(view):
+    return not isinstance(view, dict)
+
+
+def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles, allowed, state):
+    if name not in allowed:
+        return f"ERROR: tool '{name}' is not available to you. Available: {', '.join(sorted(allowed))}"
+    try:
+        if name == "profile":
+            from .analogical import tool_profile
+            return tool_profile(query_ticker, query_situation_date)
+        if name == "analogues":
+            from .analogical import tool_analogues
+            return tool_analogues(query_ticker, query_situation_date, k=int(kv.get("k", cfg.K_PRECEDENT_CASES)),
+                                  sector=kv.get("sector"),
+                                  include_own=str(kv.get("include_own", "yes")).lower() not in ("no", "false", "0"), state=state)
+        if name == "situation":
+            return tool_situation(query_ticker, query_situation_date, strip_roles)
+        if name == "precedent_cases":
+            return tool_precedent_cases(query_ticker, query_situation_date, strip_roles,
+                                        k=int(kv.get("k", cfg.K_PRECEDENT_CASES)), sector=kv.get("sector"),
+                                        include_own=str(kv.get("include_own", "yes")).lower() not in ("no", "false", "0"),
+                                        state=state)
+        if name == "compare":
+            return tool_compare(kv.get("metric", ""), query_ticker, query_situation_date, strip_roles, state=state)
+        if name == "precedent_chunks":
+            return tool_precedent_chunks(kv.get("query", ""), query_ticker, query_situation_date,
+                                         k_cases=int(kv.get("k", cfg.K_PRECEDENT_CASES)),
+                                         per_case=int(kv.get("per_case", cfg.CHUNKS_PER_PRECEDENT)), state=state)
+        lb = _is_ladybug(view)
+        X = _lb_tools() if lb else None
+        if name == "scan_entities":
+            return (X.tool_scan_entities if lb else tool_scan_entities)(
+                view, contains=kv.get("contains"), sector=kv.get("sector"), kind=kv.get("kind"),
+                limit=int(kv.get("limit", 40)), offset=int(kv.get("offset", 0)), strip_roles=strip_roles)
+        if name == "get_chunks":
+            ck = dict(query=kv.get("query"), ticker=kv.get("ticker"), k=int(kv.get("k", 3)), offset=int(kv.get("offset", 0)),
+                      current=str(kv.get("current", "no")).lower() in ("yes", "true", "1"))
+            if lb:
+                return X.tool_get_chunks(view, kv.get("entity", ""), **ck)
+            return tool_get_chunks(kv.get("entity", ""), query_ticker, query_situation_date, **ck)
+        if name == "neighbors":
+            return (X.tool_neighbors if lb else tool_neighbors)(
+                view, kv.get("entity", ""), strip_roles, ticker=kv.get("ticker"), year=kv.get("year"), offset=int(kv.get("offset", 0)))
+        if name == "precedents":
+            return (X.tool_precedents if lb else tool_precedents)(
+                view, kv.get("metric") or kv.get("entity", ""), strip_roles, year=kv.get("year"), sector=kv.get("sector"))
+        if name == "precedent_metrics":
+            return (X.tool_precedent_metrics if lb else tool_precedent_metrics)(
+                view, contains=kv.get("contains"), sector=kv.get("sector"), limit=int(kv.get("limit", 25)), strip_roles=strip_roles)
+        if name == "path":
+            return (X.tool_path if lb else tool_path)(view, kv.get("from", ""), kv.get("to", ""), strip_roles)
+    except Exception as e:
+        return f"ERROR: {type(e).__name__}: {e}"
+    return "ERROR: unknown tool"
+
+
+# ---------- decision grounding ----------------------------------------------------------------
+NUM_RE = re.compile(r"\d[\d,]*\.?\d*\s*[%KMB]?")
+NODATA_RE = re.compile(r"\b(no|lack of|insufficient|not enough|absence of|without)\b.{0,40}"
+                       r"\b(data|information|precedent|metric|evidence|comparable)", re.I)
+_FIG_RE = re.compile(r"(?<![\w.])-?\d[\d,]*\.?\d*")
+_DATE_IN_TEXT = re.compile(r"\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
+
+
+def figures(text):
+    out = set()
+    for m in _FIG_RE.findall(text or ""):
+        s = m.replace(",", "").lstrip("-").rstrip(".")
+        if s and not YEAR_RE.fullmatch(s):
+            out.add(s)
+    return out
+
+
+def unsupported_figures(reason, notes):
+    """Figures cited in a decision that occur nowhere in the notes (fabrication guard)."""
+    pool = " ".join(notes).replace(",", "")
+    return sorted(f for f in figures(reason) if f not in pool and (f.rstrip("0").rstrip(".") not in pool))
+
+
+def decision_is_grounded(reason, notes, precedent_tickers):
+    """Must cite a number that appears in the notes, must not be a 'no data' rationale, and must
+    name a precedent ticker (or the target's own earlier window)."""
+    if not reason or NODATA_RE.search(reason):
+        return False
+    if not NUM_RE.search(reason):
+        return False
+    if unsupported_figures(reason, notes):
+        return False
+    low = reason.lower()
+    return any(t.lower() in low for t in precedent_tickers) or "own earlier window" in low
+
+
+def future_dates(text, qd):
+    """ISO dates in ``text`` that are after T-1 (leakage audit)."""
+    qd = as_date(qd)
+    found = set()
+    for y, m, d in _DATE_IN_TEXT.findall(text or ""):
+        try:
+            dt = as_date(f"{y}-{m}-{d}")
+            if dt > qd:
+                found.add(dt.isoformat())
+        except Exception:
+            pass
+    return sorted(found)
+
+
+def near_duplicate(note, notes, thresh=0.88):
+    n = re.sub(r"\s+", " ", note.lower())
+    return any(difflib.SequenceMatcher(None, n, re.sub(r"\s+", " ", o.lower())).ratio() >= thresh for o in notes)
+
+
+# ---------- the loop --------------------------------------------------------------------------
+LEAK_REJECTED = ("REJECTED: this tool output contained a date after T-1, so the leakage audit withheld it. "
+                 "Nothing from it is shown. Narrow the call or use another tool.")
+
+
+def run_agent(agent_name, view, query_ticker, query_situation_date, category, chat=None, audit=None):
+    """Returns (decision 'yes'|'no'|None, notes, n_calls). ``chat`` defaults to ``or_chat``.
+    ``audit`` (a dict, optional) receives ``leak_rejections`` and ``leaks`` [(tool, dates)]."""
+    chat = chat or or_chat
+    audit = audit if audit is not None else {}
+    audit.setdefault("leak_rejections", 0)
+    audit.setdefault("leaks", [])
+    agent_cfg = AGENT_CONFIGS[agent_name]
+    sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker)
+    max_calls = cfg.AGENT_MAX_TOOL_CALLS
+    notes, n_calls, seen, repeat_streak = [], 0, {}, 0
+    state = {"precedents": None}
+    nudged_abstain = False
+
+    def _call(tool_name, kv):
+        nonlocal n_calls, repeat_streak
+        kv = {k: (v.replace("{TICKER}", query_ticker) if isinstance(v, str) else v) for k, v in kv.items()}
+        sig = hashlib.md5(json.dumps([tool_name, sorted(kv.items())]).encode()).hexdigest()
+        if sig in seen:
+            repeat_streak += 1
+            return f"REFUSED: identical call already made (#{seen[sig]}); its note is in NOTES. Change arguments, use another tool, or DECIDE."
+        repeat_streak = 0
+        n_calls += 1
+        seen[sig] = n_calls
+        out = execute_tool(tool_name, kv, view, query_ticker, query_situation_date, agent_cfg["strip_roles"],
+                           agent_cfg["allowed"], state)
+        out = out if isinstance(out, str) else json.dumps(out)
+        # LEAKAGE AUDIT: no tool may serve text dated after T-1. The offending output is withheld
+        # (the agent sees a rejection, the call still counts) and the run goes on.
+        fut = future_dates(out, query_situation_date)
+        if fut:
+            audit["leak_rejections"] += 1
+            audit["leaks"].append((tool_name, [str(d) for d in fut[:5]]))
+            warn(f"LEAK withheld: {query_ticker}/{agent_name} tool {tool_name} returned dates after T-1 "
+                 f"{query_situation_date}: {fut[:5]}")
+            return LEAK_REJECTED
+        if len(out) > cfg.AGENT_RESULT_MAX_CHARS:
+            out = out[:cfg.AGENT_RESULT_MAX_CHARS] + "\n...(truncated; narrow the call)"
+        return out
+
+    # seeded context: own situation, then precedents (both halves before any free move)
+    pending = []
+    for t, kv in SEEDED[agent_name]:
+        r = _call(t, kv)
+        if r.startswith("ERROR:"):
+            raise RuntimeError(f"seeded tool {t} failed for {query_ticker}: {r[:200]}")
+        pending.append(f"(auto-run: CALL|{t}|{';'.join(f'{k}={v}' for k, v in kv.items())})\n" + r)
+    pending_result = pending.pop(0) if pending else None
+
+    for _turn in range(max_calls * 3 + 8):
+        notes_block = "YOUR NOTES SO FAR:\n" + ("\n".join(f"- {n}" for n in notes) if notes else "(none yet)")
+        if pending_result is not None:
+            user = (f"{notes_block}\n\nTool result:\n{pending_result}\n\nWrite ONE line starting with 'NOTE|' that records the "
+                    "concrete numbers, YoY changes, tickers and outcomes in this result (several facts per line are fine).")
+            resp, _ = chat(sys_prompt, user, category=category, max_tokens=320)
+            line = parse_agent_line(resp)
+            text = line[len("NOTE|"):].strip() if line and line.startswith("NOTE|") else (resp or "").strip()[:320]
+            if text and not near_duplicate(text, notes):
+                notes.append(text)
+            pending_result = pending.pop(0) if pending else None
+            continue
+
+        prec_tickers = [c["ticker"] for _, c in (state["precedents"] or [])]
+        force = n_calls >= max_calls or repeat_streak >= cfg.AGENT_MAX_REPEATS
+        if force:
+            user = (f"{notes_block}\n\nNo more calls. From the notes, emit DECIDE|yes|<reason> or DECIDE|no|<reason> "
+                    f"citing {query_ticker}'s numbers and at least one precedent with its outcome"
+                    + (" (DECIDE|abstain only if the precedents conflict)." if prec_tickers else " (or DECIDE|abstain if none exist)."))
+        else:
+            user = (f"{notes_block}\n\n(tool calls used: {n_calls}/{max_calls}; precedents in notes: "
+                    f"{', '.join(prec_tickers) if prec_tickers else 'none'})\nNext single line -- CALL|tool|args, or DECIDE|yes/no|<reason>:")
+        resp, _ = chat(sys_prompt, user, category=category, max_tokens=320)
+        line = parse_agent_line(resp)
+
+        if line and line.startswith("DECIDE|"):
+            parts = line.split("|", 2)
+            verdict = parts[1].strip().lower() if len(parts) > 1 else ""
+            reason = parts[2].strip() if len(parts) > 2 else ""
+            if verdict.startswith("abstain"):
+                if prec_tickers and not nudged_abstain:
+                    nudged_abstain = True
+                    pending_result = (f"ABSTAIN not accepted yet: {len(prec_tickers)} precedent case(s) with outcomes are in your notes "
+                                      f"({', '.join(prec_tickers)}). Decide yes/no from the majority of the most similar ones, "
+                                      "citing their outcomes; abstain only if they split evenly.")
+                    continue
+                notes.append(f"DECISION: abstain -- {reason}")
+                return None, notes, n_calls
+            d = parse_decision(f"decide|{verdict}")
+            if d is not None:
+                if decision_is_grounded(reason, notes, prec_tickers):
+                    notes.append(f"DECISION: {d} -- {reason}")
+                    return d, notes, n_calls
+                if force:
+                    bad = unsupported_figures(reason, notes)
+                    if bad:
+                        notes.append(f"DECISION: abstain (figures not in notes: {', '.join(bad[:6])}) -- {reason}")
+                        return None, notes, n_calls
+                    notes.append(f"DECISION: {d} (weakly grounded) -- {reason}")
+                    return d, notes, n_calls
+                # The rejected figures are NOT echoed back: this message is itself summarised into a
+                # note, and echoing them would launder a fabricated number into the notes.
+                bad = unsupported_figures(reason, notes)
+                pending_result = (("DECIDE rejected: some figures in your reason are NOT in your notes. Only cite numbers "
+                                   "that appear in NOTES. ") if bad else "DECIDE rejected: ") + \
+                                 (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
+                                  "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL compare first.")
+                continue
+        if line and line.startswith("CALL|") and not force:
+            tool_name, _, argstr = line[len("CALL|"):].partition("|")
+            pending_result = _call(tool_name.strip(), parse_kv(argstr))
+            continue
+        if force:
+            d = parse_decision(resp)
+            if d is not None:
+                notes.append(f"DECISION (lenient): {d}")
+                return d, notes, n_calls
+            notes.append("DECISION: abstain (no parseable decision at cap)")
+            return None, notes, n_calls
+    notes.append("DECISION: abstain (loop exhausted)")
+    return None, notes, n_calls
