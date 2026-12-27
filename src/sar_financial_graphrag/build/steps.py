@@ -38,14 +38,19 @@ from .bundle import save_build
 
 # ---------- plan -------------------------------------------------------------------------------
 def plan_ticker(ticker, n_targets=None):
-    """Target quarters + required quarters as a coverage plan (EDGAR metadata only, no LLM). Errors
+    """Target quarters + required quarters as a coverage plan (EDGAR only, no LLM; with PLAN_CHECK_TARGETS
+    each drawn target is also checked for readable statements and a computable label). Errors
     are captured, not raised, so one bad ticker doesn't stop the plan table."""
     n_targets = cfg.TARGETS_PER_FIRM if n_targets is None else n_targets
+    rejected = []
     try:
         cmeta = get_company_metadata(ticker)
         fye = cmeta.get("fiscal_year_end") or "1231"
         targets = []
-        for chain in get_target_chains(ticker, cmeta, n_targets):
+        usable = None
+        if cfg.PLAN_CHECK_TARGETS:
+            from .sampling import target_usable as usable
+        for chain in get_target_chains(ticker, cmeta, n_targets, usable=usable, rejected=rejected):
             ty, tq = chain["target_label"]
             rows = [("[T] target (Result)", (ty, tq), as_date(chain["target"].filing_date))]
             for offset, ((fy, q), f) in enumerate(zip(chain["context_labels"], chain["context_filings"]), start=1):
@@ -53,9 +58,9 @@ def plan_ticker(ticker, n_targets=None):
             rows.append(("[N] naive point (T-8)", chain["n_label"], as_date(chain["naive_baseline"].filing_date)))
             targets.append({"target_label": (ty, tq), "target_filed": as_date(chain["target"].filing_date),
                             "situation_date": as_date(chain["context_filings"][0].filing_date), "rows": rows, "chain": chain})
-        return {"ticker": ticker, "targets": targets, "cmeta": cmeta, "fye": fye}
+        return {"ticker": ticker, "targets": targets, "cmeta": cmeta, "fye": fye, "rejected_targets": rejected}
     except Exception as e:
-        return {"ticker": ticker, "error": f"{type(e).__name__}: {e}"}
+        return {"ticker": ticker, "error": f"{type(e).__name__}: {e}", "rejected_targets": rejected}
 
 
 def print_plan_table(plans):

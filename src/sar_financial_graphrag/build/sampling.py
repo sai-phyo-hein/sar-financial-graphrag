@@ -34,12 +34,42 @@ def _read_rows(path):
     return rows
 
 
+def target_usable(chain):
+    """Plan-time check that a target can be populated and scored: every context quarter has a
+    readable income statement and MD&A, and the label's three revenue figures (T-8, T-4, T) can be
+    measured comparably. Only WHETHER the label exists is checked -- the revenue values and the
+    outcome are discarded here, so they never influence which firms or quarters are picked, and
+    nothing of them is logged or reaches the agents. Returns (ok, reason)."""
+    from ..sec.statements import clean_statement_text, comparable_revenues, extract_mda_text, income_statement_df
+    for (fy, q), f in zip(chain["context_labels"], chain["context_filings"]):
+        tag = f"FY{fy} Q{q}"
+        try:
+            fobj = f.obj()
+            if not clean_statement_text(income_statement_df(fobj)).strip():
+                return False, f"context {tag}: empty income statement"
+        except Exception as e:
+            return False, f"context {tag}: no income statement ({type(e).__name__})"
+        try:
+            extract_mda_text(fobj)
+        except Exception as e:
+            return False, f"context {tag}: no MD&A text ({type(e).__name__})"
+    try:
+        revs = comparable_revenues(chain["naive_baseline"].obj(), chain["yoy_baseline"].obj(), chain["target"].obj())
+    except Exception as e:
+        return False, f"label: revenue unreadable ({type(e).__name__})"
+    missing = [name for name, v in zip(("T-8", "T-4", "T"), revs) if v is None]
+    del revs
+    if missing:
+        return False, f"label: no comparable revenue for {', '.join(missing)}"
+    return True, ""
+
+
 def plan_cohorts(cohorts, plan_fn, per_cohort=None, n_targets=None):
     """Plan firms sector by sector in their random order until ``per_cohort`` firms have the full
     ``n_targets`` targets. Returns (plans, cohort_of, report)."""
     per_cohort = cfg.FIRMS_PER_COHORT if per_cohort is None else per_cohort
     n_targets = cfg.TARGETS_PER_FIRM if n_targets is None else n_targets
-    plans, cohort_of, report = [], {}, {"cohorts": {}, "replaced": []}
+    plans, cohort_of, report = [], {}, {"cohorts": {}, "replaced": [], "rejected_targets": {}}
     for sector, candidates in cohorts.items():
         kept = []
         for t in candidates:
@@ -47,9 +77,12 @@ def plan_cohorts(cohorts, plan_fn, per_cohort=None, n_targets=None):
                 break
             p = plan_fn(t)
             n_got = len(p.get("targets") or [])
+            if p.get("rejected_targets"):
+                report.setdefault("rejected_targets", {})[t] = p["rejected_targets"]
             if p.get("error") or n_got < n_targets:
-                report["replaced"].append({"ticker": t, "sector": sector,
-                                           "reason": p.get("error") or f"only {n_got} of {n_targets} target quarters available"})
+                reason = p.get("error") or f"only {n_got} of {n_targets} usable target quarters"
+                report["replaced"].append({"ticker": t, "sector": sector, "reason": reason,
+                                           "rejected_targets": p.get("rejected_targets") or []})
                 continue
             kept.append(t)
             plans.append(p)

@@ -148,6 +148,10 @@ STUDY_SECTORS = [x.strip() for x in _env("STUDY_SECTORS", "Financials;Industrial
 N_COHORTS = _env_int("N_COHORTS", 5)
 FIRMS_PER_COHORT = _env_int("FIRMS_PER_COHORT", 15)
 TARGETS_PER_FIRM = _env_int("TARGETS_PER_FIRM", 4 if _STUDY else 1)
+# Plan-time usability check of every drawn target (statements readable, label computable), so a target
+# that would fail in populate is swapped for another quarter or the firm for a reserve before any LLM
+# call. Costs extra EDGAR downloads per firm at plan time. Only whether a label exists is checked.
+PLAN_CHECK_TARGETS = _env_bool("PLAN_CHECK_TARGETS", True)
 
 
 def use_pilot(spec):

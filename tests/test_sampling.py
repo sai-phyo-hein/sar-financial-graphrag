@@ -158,3 +158,58 @@ def test_study_run_plans_the_study_firms_with_reserves(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "STUDY_FIRMS", str(tmp_path / "missing.csv"))
     with pytest.raises(FileNotFoundError, match="draw-study-firms"):
         steps.plan()
+
+
+def test_target_draw_skips_unusable_quarters_and_logs_them(monkeypatch):
+    monkeypatch.setattr(F, "company", lambda t: _fake_company())
+    meta = {"fiscal_year_end": "1231"}
+    lo, hi = date(2024, 6, 1), date(2026, 12, 31)
+    every = F.get_target_chains("X", meta, 99, min_result_filing_date=lo, max_result_filing_date=hi)
+    bad = {c["target_label"] for c in every[::2]}
+    rejected = []
+    picked = F.get_target_chains("X", meta, 3, rng=random.Random(3), min_result_filing_date=lo, max_result_filing_date=hi,
+                                 usable=lambda c: (c["target_label"] not in bad, "label: no comparable revenue for T"),
+                                 rejected=rejected)
+    assert len(picked) == 3 and not {c["target_label"] for c in picked} & bad
+    assert all(tuple(r["target_label"]) in bad and r["reason"].startswith("label:") for r in rejected)
+    with pytest.raises(ValueError, match="no usable target"):
+        F.get_target_chains("X", meta, 3, min_result_filing_date=lo, max_result_filing_date=hi, usable=lambda c: (False, "x"))
+
+
+def test_target_usable_checks_existence_never_values(monkeypatch):
+    from sar_financial_graphrag.build import sampling as S
+    from sar_financial_graphrag.sec import statements as ST
+
+    class Fil:
+        def obj(self):
+            return object()
+    chain = {"context_labels": [(2025, 2), (2025, 1), (2024, 4), (2024, 3)], "context_filings": [Fil()] * 4,
+             "naive_baseline": Fil(), "yoy_baseline": Fil(), "target": Fil()}
+    monkeypatch.setattr(ST, "income_statement_df", lambda o: "df")
+    monkeypatch.setattr(ST, "clean_statement_text", lambda df: "Revenues 100 2025-06-30")
+    monkeypatch.setattr(ST, "extract_mda_text", lambda o: "mda")
+    monkeypatch.setattr(ST, "comparable_revenues", lambda *o: [123.0, 456.0, 789.0])
+    assert S.target_usable(chain) == (True, "")
+    monkeypatch.setattr(ST, "comparable_revenues", lambda *o: [123.0, None, 789.0])
+    ok, reason = S.target_usable(chain)
+    assert not ok and reason == "label: no comparable revenue for T-4" and not any(ch.isdigit() for ch in reason.split("T-")[0])
+    monkeypatch.setattr(ST, "clean_statement_text", lambda df: "  ")
+    assert S.target_usable(chain) == (False, "context FY2025 Q2: empty income statement")
+
+    def boom(o):
+        raise KeyError("financials")
+    monkeypatch.setattr(ST, "income_statement_df", boom)
+    assert S.target_usable(chain) == (False, "context FY2025 Q2: no income statement (KeyError)")
+
+
+def test_swaps_are_logged_with_their_reasons():
+    def plan_fn(t):
+        rej = [{"target_label": [2025, 3], "reason": "context FY2025 Q2: no income statement (KeyError)"}]
+        if t == "B1":
+            return {"ticker": t, "error": "ValueError: X: no usable target quarter (1 checked)", "rejected_targets": rej}
+        return {"ticker": t, "targets": [{"target_filed": date(2025, 8 + i, 1)} for i in range(4)], "rejected_targets": rej}
+
+    plans, _, rep = plan_cohorts({"Banks": ["B1", "B2"]}, plan_fn, per_cohort=1, n_targets=4)
+    assert [p["ticker"] for p in plans] == ["B2"]
+    assert rep["replaced"][0]["ticker"] == "B1" and rep["replaced"][0]["rejected_targets"][0]["reason"].startswith("context")
+    assert set(rep["rejected_targets"]) == {"B1", "B2"}

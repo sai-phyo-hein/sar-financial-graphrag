@@ -133,10 +133,14 @@ def chain_for_target(labeled, target):
     }
 
 def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_result_filing_date=None,
-                    max_result_filing_date=None):
+                    max_result_filing_date=None, usable=None, rejected=None):
     """Up to ``n_targets`` distinct target quarters, drawn at random among those whose result was
     filed in [cutoff + margin, data freeze] and whose required quarters are all on file, so targets
-    land on different calendar quarters across firms. Oldest first. Raises if none qualifies."""
+    land on different calendar quarters across firms. Oldest first. Raises if none qualifies.
+
+    ``usable(chain) -> (ok, reason)``: with it, the complete quarters are taken in random order and
+    the first ``n_targets`` that pass are kept, so the draw is random among usable quarters; each
+    quarter that fails is appended to ``rejected`` as {"target_label", "reason"}."""
     rng = rng or _default_rng()
     lo = min_result_filing_date or cfg.min_result_filing_date()
     hi = max_result_filing_date or cfg.data_freeze_date()
@@ -158,7 +162,20 @@ def get_target_chains(ticker, company_metadata, n_targets=1, rng=None, min_resul
             gaps.append(str(e))
     if not complete:
         raise ValueError(f"{ticker}: {gaps[0]}")
-    picked = complete if len(complete) <= n_targets else rng.sample(complete, n_targets)
+    if usable is None:
+        picked = complete if len(complete) <= n_targets else rng.sample(complete, n_targets)
+    else:
+        picked = []
+        for c in rng.sample(complete, len(complete)):
+            if len(picked) >= n_targets:
+                break
+            ok, reason = usable(c)
+            if ok:
+                picked.append(c)
+            elif rejected is not None:
+                rejected.append({"target_label": list(c["target_label"]), "reason": reason})
+        if not picked:
+            raise ValueError(f"{ticker}: no usable target quarter ({len(complete)} checked)")
     picked.sort(key=lambda c: c["target_label"])
     for c in picked:
         log_only(f"    {ticker}: target={c['target_label']} (filed {as_date(c['target'].filing_date)}); "
