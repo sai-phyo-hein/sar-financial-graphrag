@@ -1,0 +1,184 @@
+"""The forecasting test (proposal objectives O3 baselines and O4 hypothesis).
+
+For every target case the agent arms stand at T-1, where the target's own result is not yet visible,
+forecast the drift-adjusted-sign label, and are scored against the actual label. The arms are
+plaintext, simple_graph (untyped, role-blind) and sar_graph (role-visible); the hypothesis test is
+sar_graph vs simple_graph. The agents themselves are part of the system (``agents/``); this module runs them
+over the targets and scores them. Needs a built run: ``build_graph`` in the same process, or
+``bundle.load_build()`` for a run built earlier.
+"""
+from __future__ import annotations
+
+import concurrent.futures as futures
+import datetime as dt
+
+from .. import config as cfg
+from ..agents.fullctx import run_fullcontext
+from ..agents.loop import run_agent
+from ..checkpoint import checkpoint, write_json
+from ..graph.flat import largest_component_fraction, point_in_time_view
+from ..runtime import USAGE, Stage, log_only, say, warn
+from ..state import STATE
+from ..utils import as_date
+from .evaluation import accuracy_counts, evaluate, independence_note, majority_baseline, print_evaluation, verdict
+
+ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
+
+
+def agent_view(ticker, situation_date):
+    """What the agent tools search: a LadybugDB point-in-time view (GRAPH_BACKEND=ladybug), or
+    the in-memory dict view (GRAPH_BACKEND=memory)."""
+    from ..agents.retrieval import ladybug_db
+    db = ladybug_db()
+    if db is not None:
+        from ..agents.explore_ladybug import LadybugView
+        return LadybugView(db, ticker, situation_date)
+    if cfg.GRAPH_BACKEND == "ladybug":
+        warn("[ladybug] no graph database for this run -- agents fall back to the in-memory graph")
+    return point_in_time_view(STATE.unified_graph, ticker, situation_date)
+
+
+def predict_one_ticker(item):
+    key, cc = item
+    ticker = cc.get("ticker", key)
+    if cc["actual"] is None:
+        return f"{ticker}: no known actual outcome -- cannot score, skipping"
+    view = agent_view(ticker, cc["situation_date"])
+    preds = {}
+    for agent in ARM_NAMES:
+        audit = {}
+        try:
+            decision, notes, ncalls = run_agent(agent, view, ticker, cc["situation_date"], category=f"agent_{agent}", audit=audit)
+        except (KeyError, TypeError, NameError, AttributeError, AssertionError, IndexError) as e:
+            raise RuntimeError(f"{ticker}/{agent}: programming error in the agent loop -- {type(e).__name__}: {e}") from e
+        except Exception as e:
+            warn(f"{ticker}/{agent}: agent failed ({type(e).__name__}: {str(e)[:120]}) -- recorded as unscored")
+            decision, notes, ncalls = None, [f"agent error: {type(e).__name__}: {e}"], 0
+        preds[agent] = {"decision": decision, "n_calls": ncalls, "notes": notes,
+                        "leak_rejections": audit.get("leak_rejections", 0), "leaks": audit.get("leaks", [])}
+    fullctx_dec = None
+    if cfg.RUN_FULLCTX:
+        try:
+            fullctx_dec, _ = run_fullcontext(point_in_time_view(STATE.unified_graph, ticker, cc["situation_date"]), ticker, cc["situation_date"])
+        except Exception as e:
+            log_only(f"    {ticker}: fullctx arm error: {e}")
+    a = cc["actual"]
+    mc = STATE.majority_class
+    tc = cc.get("target_label") or next((c.get("target_label") for c in STATE.case_store
+               if c["ticker"] == ticker and as_date(c["situation_date"]) == as_date(cc["situation_date"])), None)
+    row = {
+        "ticker": ticker, "target_id": key, "cohort": STATE.cohorts.get(ticker),
+        "sector": STATE.sector_by_ticker.get(ticker), "actual": a, "naive": mc,
+        "plaintext": preds["plaintext"]["decision"], "analogical": preds["analogical"]["decision"],
+        "simple_graph": preds["simple_graph"]["decision"],
+        "sar_graph": preds["sar_graph"]["decision"], "fullctx": fullctx_dec,
+        "situation_date": str(cc["situation_date"]), "result_known_date": str(cc["result_known_date"]),
+        "target_label": tc, "n_edges_in_view": len(view["edges"]) if isinstance(view, dict) else view.n_edges(),
+        "calls": {k: preds[k]["n_calls"] for k in preds},
+        "leak_rejections": {k: preds[k]["leak_rejections"] for k in preds},
+        "leaks": {k: preds[k]["leaks"] for k in preds if preds[k]["leaks"]},
+        "notes": {k: preds[k]["notes"] for k in preds},
+        "naive_correct": (mc == a) if mc else None,
+        "plaintext_correct": (preds["plaintext"]["decision"] == a) if preds["plaintext"]["decision"] else None,
+        "analogical_correct": (preds["analogical"]["decision"] == a) if preds["analogical"]["decision"] else None,
+        "simple_correct": (preds["simple_graph"]["decision"] == a) if preds["simple_graph"]["decision"] else None,
+        "sar_correct": (preds["sar_graph"]["decision"] == a) if preds["sar_graph"]["decision"] else None,
+        "fullctx_correct": (fullctx_dec == a) if fullctx_dec else None,
+    }
+    with STATE.rows_lock:
+        STATE.rows.append(row)
+    return (f"{ticker}: actual={a} | plaintext={row['plaintext']} analogical={row['analogical']} simple={row['simple_graph']} "
+            f"sar={row['sar_graph']} fullctx={row['fullctx']} | view_edges={row['n_edges_in_view']}")
+
+
+def predict():
+    if not STATE.current_cases or STATE.unified_graph is None:
+        raise RuntimeError("Nothing to predict: run populate and build_graph first (the cache makes a re-run cheap).")
+    STATE.majority_class, STATE.base_rate = majority_baseline(
+        STATE.case_store, targets=[(cc.get("ticker", k), cc["situation_date"]) for k, cc in STATE.current_cases.items()])
+    say(f"[baseline] majority class from historical cases: {STATE.majority_class!r} (base rate {STATE.base_rate:.2f})"
+        if STATE.majority_class else "[baseline] no historical outcomes -- majority-class baseline unavailable")
+    STATE.rows.clear()
+    items = list(STATE.current_cases.items())
+    n_firms = len({cc.get("ticker", k) for k, cc in items})
+    with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(ARM_NAMES)} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
+        with futures.ThreadPoolExecutor(max_workers=cfg.MAX_PREDICT_WORKERS) as ex:
+            futs = {ex.submit(predict_one_ticker, it): it[0] for it in items}
+            for f in futures.as_completed(futs):
+                st.step(f.result())
+    rows = STATE.rows
+    acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "plaintext_correct", "analogical_correct", "simple_correct",
+                                                 "sar_correct", "fullctx_correct")}
+    rate = {k: (c / n if n else None) for k, (c, n) in acc.items()}
+    STATE.summary = {
+        "run_id": cfg.RUN_ID, "n_scored": len([r for r in rows if r.get("actual") is not None]),
+        "majority_class": STATE.majority_class, "base_rate": STATE.base_rate, "accuracy": acc,
+        # the proposal's ladder: text floor -> analogical (published baseline) -> untyped graph -> SAR graph;
+        # only the last step is the hypothesis H
+        "ladder": {"baseline_analogical_vs_plaintext": verdict(rate["analogical_correct"], rate["plaintext_correct"]),
+                   "baseline_untyped_vs_analogical": verdict(rate["simple_correct"], rate["analogical_correct"]),
+                   "baseline_untyped_vs_plaintext": verdict(rate["simple_correct"], rate["plaintext_correct"]),
+                   "H_sar_vs_untyped": verdict(rate["sar_correct"], rate["simple_correct"])},
+        "n_firms": len({r["ticker"] for r in rows}),
+        "independence_note": independence_note(rows),
+        "leak_rejections": {a: sum(r.get("leak_rejections", {}).get(a, 0) for r in rows) for a in ARM_NAMES},
+        "usage": USAGE.as_dict(),
+    }
+    write_json("results.json", {"summary": STATE.summary, "rows": rows})
+    write_json("summary.json", STATE.summary)
+    checkpoint("predict")
+    say(f"\n[run {cfg.RUN_ID}] {STATE.summary['n_scored']} scored | majority '{STATE.majority_class}'")
+    for lbl, key in (("majority", "naive_correct"), ("plaintext", "plaintext_correct"), ("analogical", "analogical_correct"),
+                     ("simple", "simple_correct"), ("sar", "sar_correct")):
+        c, n = acc[key]
+        say(f"  {lbl:9s} {c}/{n}" if n else f"  {lbl:9s} n/a")
+    for name, v in STATE.summary["ladder"].items():
+        say(f"  {name}: {v}")
+    if STATE.summary["independence_note"]:
+        say("  NOTE: " + STATE.summary["independence_note"])
+    USAGE.summary()
+    return rows
+
+
+def run_evaluation():
+    ev = evaluate(STATE.rows)
+    print_evaluation(ev, STATE.majority_class)
+    if STATE.summary is not None:
+        STATE.summary["evaluation"] = ev
+        write_json("summary.json", STATE.summary)
+    checkpoint("evaluation")
+    return ev
+
+
+def feasibility_report():
+    rows, ug = STATE.rows, STATE.unified_graph
+    conn = largest_component_fraction(ug)
+    views = [r["n_edges_in_view"] for r in rows]
+    rep = {
+        "run_timestamp": dt.datetime.now().isoformat(timespec="seconds"),
+        "n_tickers_requested": len(cfg.PILOT_TICKERS), "n_tickers_scored": len(rows),
+        "n_historical_windows": cfg.N_HISTORICAL_WINDOWS, "case_store_size": len(STATE.case_store),
+        "unified_graph": {"nodes": conn["n_nodes"], "edges": len(ug["edges"]), "components": conn["n_components"],
+                          "largest_component_fraction": conn["fraction"]},
+        "point_in_time_views": {"min_edges": min(views) if views else None, "max_edges": max(views) if views else None,
+                                "n_nonempty": sum(1 for v in views if v > 0), "n_total": len(views)},
+        "majority_class_baseline": STATE.majority_class, "base_rate": STATE.base_rate,
+        "arm_accuracy": {k: accuracy_counts(rows, k) for k in ("naive_correct", "plaintext_correct", "analogical_correct",
+                                                               "simple_correct", "sar_correct")},
+        "per_ticker": [{"ticker": r["ticker"], "actual": r["actual"], "plaintext": r["plaintext"],
+                        "simple_graph": r["simple_graph"], "sar_graph": r["sar_graph"], "view_edges": r["n_edges_in_view"]}
+                       for r in sorted(rows, key=lambda x: x["ticker"])],
+        "usage": USAGE.as_dict(),
+    }
+    path = write_json("feasibility_report.json", rep)
+    checkpoint("feasibility")
+    frac = f"{conn['fraction']:.3f}" if conn["fraction"] is not None else "n/a"
+    say("\n" + "=" * 70)
+    say("FEASIBILITY SUMMARY (viability, NOT a hypothesis result)")
+    say("=" * 70)
+    say(f"  Pipeline executed end-to-end on {len(rows)}/{len(cfg.PILOT_TICKERS)} ticker(s).")
+    say(f"  Unified cross-ticker graph: {conn['n_nodes']} nodes, {len(ug['edges'])} edges, "
+        f"largest-component fraction {frac} ({conn['n_components']} component(s)).")
+    say(f"  Point-in-time views non-empty for {sum(1 for v in views if v > 0)}/{len(views)} ticker(s).")
+    say(f"  Evidence saved to {path}")
+    return rep

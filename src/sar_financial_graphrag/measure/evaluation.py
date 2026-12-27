@@ -1,0 +1,203 @@
+"""Pre-registered evaluation: base rate, Wilson CIs, balanced accuracy, MCC, abstentions, and the
+ladder read as paired differences with an exact McNemar test. No external stats packages."""
+from __future__ import annotations
+
+import math
+from collections import Counter
+
+from .. import config as cfg
+from ..runtime import say
+
+ARMS = [("majority", "naive"), ("plaintext", "plaintext"), ("analogical", "analogical"), ("untyped", "simple_graph"),
+        ("sar", "sar_graph")]
+
+
+def wilson(k, n, z=1.96):
+    """Wilson CI for k/n -> (point, lo, hi). Robust at small n and near 0/1."""
+    if n == 0:
+        return (None, None, None)
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return (p, max(0.0, c - h), min(1.0, c + h))
+
+
+def majority_baseline(case_store, targets=()):
+    """Majority class from HISTORICAL (precedent) cases only -- leakage-safe: the scored targets'
+    own outcomes are excluded (``targets``: (ticker, situation_date) pairs)."""
+    from ..utils import as_date
+    skip = {(t, as_date(d)) for t, d in targets}
+    counts = Counter(c["result"] for c in case_store
+                     if c.get("result") in ("yes", "no")
+                     and (c.get("ticker"), as_date(c["situation_date"]) if c.get("situation_date") else None) not in skip)
+    if not counts:
+        return None, None
+    cls = counts.most_common(1)[0][0]
+    return cls, counts[cls] / sum(counts.values())
+
+
+def confusion(rows, pred_key, abstain_policy=None):
+    """abstain_policy "incorrect": an abstention counts as the wrong class for the true label;
+    "skip": attempted cases only (secondary)."""
+    pol = abstain_policy or cfg.ABSTAIN_POLICY
+    tp = tn = fp = fn = n_abs = 0
+    for r in rows:
+        a, p = r["actual"], r.get(pred_key)
+        if a is None:
+            continue
+        if p is None:
+            n_abs += 1
+            if pol == "incorrect":
+                if a == "yes":
+                    fn += 1
+                else:
+                    fp += 1
+            continue
+        if p == "yes" and a == "yes":
+            tp += 1
+        elif p == "no" and a == "no":
+            tn += 1
+        elif p == "yes" and a == "no":
+            fp += 1
+        else:
+            fn += 1
+    return tp, tn, fp, fn, n_abs
+
+
+def mcc(tp, tn, fp, fn):
+    d = math.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
+    return (tp * tn - fp * fn) / d if d else None
+
+
+def balanced_accuracy(tp, tn, fp, fn):
+    tpr = tp / (tp + fn) if tp + fn else None
+    tnr = tn / (tn + fp) if tn + fp else None
+    return (tpr + tnr) / 2 if tpr is not None and tnr is not None else None
+
+
+def mcnemar_exact(b, c):
+    """Exact two-sided binomial test on discordant pairs (b = A only right, c = B only right)."""
+    n = b + c
+    if n == 0:
+        return 1.0
+    k = min(b, c)
+    return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n)
+
+
+def paired_delta_ci(rows, key_a, key_b, z=1.96, abstain_policy=None):
+    """Accuracy(B) - Accuracy(A) on paired cases with a Wald CI on the paired differences.
+    Primary rule pairs every scored case and counts an abstention as WRONG."""
+    pol = abstain_policy or cfg.ABSTAIN_POLICY
+    diffs = []
+    for r in rows:
+        if r["actual"] is None:
+            continue
+        pa, pb = r.get(key_a), r.get(key_b)
+        if pol != "incorrect" and (pa is None or pb is None):
+            continue
+        diffs.append(int(pb is not None and pb == r["actual"]) - int(pa is not None and pa == r["actual"]))
+    n = len(diffs)
+    if n == 0:
+        return None
+    mean = sum(diffs) / n
+    var = sum((d - mean) ** 2 for d in diffs) / max(n - 1, 1)
+    se = math.sqrt(var / n)
+    b = sum(1 for d in diffs if d < 0)
+    c = sum(1 for d in diffs if d > 0)
+    return {"n_paired": n, "delta": mean, "ci95": (mean - z * se, mean + z * se), "b_A_only": b, "c_B_only": c,
+            "mcnemar_p": mcnemar_exact(b, c)}
+
+
+def independence_note(rows):
+    """Several targets per firm are not independent; these statistics are not clustered by firm yet."""
+    scored = [r for r in rows if r.get("actual") is not None]
+    n_firms = len({r.get("ticker") for r in scored})
+    if len(scored) <= n_firms:
+        return None
+    return (f"{len(scored)} targets come from {n_firms} firms (several per firm), so they are not independent. "
+            "Wilson intervals, the paired CIs and McNemar here treat every target as independent: they are NOT "
+            "clustered by firm and are too narrow / too optimistic.")
+
+
+def evaluate(rows):
+    n_targets = sum(1 for r in rows if r["actual"] is not None)
+    ev = {"abstain_policy": cfg.ABSTAIN_POLICY, "abstain_rate_flag": cfg.ABSTAIN_RATE_FLAG,
+          "n_targets": n_targets, "n_firms": len({r.get("ticker") for r in rows if r["actual"] is not None}),
+          "independence_note": independence_note(rows),
+          "base_rate_yes": sum(1 for r in rows if r["actual"] == "yes") / max(1, n_targets),
+          "arms": {}, "ladder": {}}
+    for lbl, key in ARMS:
+        tp, tn, fp, fn, n_abs = confusion(rows, key)
+        n = tp + tn + fp + fn
+        acc = wilson(tp + tn, n)
+        tp2, tn2, fp2, fn2, _ = confusion(rows, key, "skip")
+        n2 = tp2 + tn2 + fp2 + fn2
+        ev["arms"][lbl] = {"scored": n, "abstained": n_abs, "abstain_rate": n_abs / max(n_targets, 1),
+                           "tp": tp, "tn": tn, "fp": fp, "fn": fn,
+                           "accuracy": acc[0], "accuracy_ci95": (acc[1], acc[2]),
+                           "balanced_accuracy": balanced_accuracy(tp, tn, fp, fn), "mcc": mcc(tp, tn, fp, fn),
+                           "pred_yes_rate": (tp2 + fp2) / n2 if n2 else None,
+                           "selective_accuracy": (tp2 + tn2) / n2 if n2 else None, "coverage": n2 / max(n_targets, 1),
+                           "flagged": n_abs / max(n_targets, 1) > cfg.ABSTAIN_RATE_FLAG}
+    # the proposal's ladder: text floor -> analogical -> untyped graph -> SAR graph (only the last is H)
+    ev["ladder"]["analogical_vs_plaintext (baseline)"] = paired_delta_ci(rows, "plaintext", "analogical")
+    ev["ladder"]["untyped_vs_analogical (baseline: meta-path vs profile retrieval)"] = paired_delta_ci(rows, "analogical", "simple_graph")
+    ev["ladder"]["untyped_vs_plaintext (baseline, confirm)"] = paired_delta_ci(rows, "plaintext", "simple_graph")
+    ev["ladder"]["sar_vs_untyped (HYPOTHESIS H)"] = paired_delta_ci(rows, "simple_graph", "sar_graph")
+    ev["ladder"]["sar_vs_majority"] = paired_delta_ci(rows, "naive", "sar_graph")
+    ev["secondary_attempted_by_both"] = {
+        "analogical_vs_plaintext": paired_delta_ci(rows, "plaintext", "analogical", abstain_policy="skip"),
+        "untyped_vs_analogical": paired_delta_ci(rows, "analogical", "simple_graph", abstain_policy="skip"),
+        "untyped_vs_plaintext": paired_delta_ci(rows, "plaintext", "simple_graph", abstain_policy="skip"),
+        "sar_vs_untyped": paired_delta_ci(rows, "simple_graph", "sar_graph", abstain_policy="skip"),
+    }
+    return ev
+
+
+def _f(x, pct=False):
+    if x is None:
+        return "  n/a "
+    return f"{x*100:5.1f}%" if pct else f"{x:6.3f}"
+
+
+def print_evaluation(ev, majority_class):
+    say("\n" + "=" * 92)
+    say(f"EVALUATION  |  targets={ev['n_targets']}  base rate(yes)={ev['base_rate_yes']:.2f}  majority='{majority_class}'  "
+        f"|  PRIMARY rule: abstain = incorrect on all N; flag if abstain-rate > {cfg.ABSTAIN_RATE_FLAG:.0%}")
+    say("=" * 92)
+    say(f"{'arm':10s} {'abst':>5s} {'acc':>7s} {'95% CI':>16s} {'bal.acc':>8s} {'MCC':>7s} | "
+        f"{'coverage':>8s} {'sel.acc':>8s} {'yes-rate':>9s} flag")
+    for lbl, _ in ARMS:
+        a = ev["arms"][lbl]
+        lo, hi = a["accuracy_ci95"]
+        ci = f"[{lo*100:4.0f}%,{hi*100:4.0f}%]" if lo is not None else "      n/a       "
+        say(f"{lbl:10s} {a['abstained']:5d} {_f(a['accuracy'], 1):>7s} {ci:>16s} {_f(a['balanced_accuracy'], 1):>8s} "
+            f"{_f(a['mcc']):>7s} | {_f(a['coverage'], 1):>8s} {_f(a['selective_accuracy'], 1):>8s} "
+            f"{_f(a['pred_yes_rate'], 1):>9s} {'!' if a['flagged'] else ''}")
+    say("-" * 92)
+    for name, d in ev["ladder"].items():
+        if d is None:
+            say(f"{name}: no paired cases")
+            continue
+        lo, hi = d["ci95"]
+        say(f"{name}: Δacc={d['delta']*100:+.1f} pts  95% CI [{lo*100:+.1f}, {hi*100:+.1f}]  "
+            f"discordant b={d['b_A_only']} c={d['c_B_only']}  McNemar exact p={d['mcnemar_p']:.3f}  (n={d['n_paired']})")
+    say("Secondary (attempted-by-both pairing): " + "; ".join(
+        f"{k} Δ={d['delta']*100:+.1f} p={d['mcnemar_p']:.2f} n={d['n_paired']}" if d else f"{k}: none"
+        for k, d in ev["secondary_attempted_by_both"].items()))
+    if ev.get("independence_note"):
+        say("NOTE: " + ev["independence_note"])
+    say("At pilot n these are descriptive; the confirmatory run reads H from the sar_vs_untyped row "
+        "(primary rule) against the pre-registered criterion.")
+
+
+def accuracy_counts(rows, key):
+    scored = [r for r in rows if r.get(key) is not None]
+    return sum(r[key] for r in scored), len(scored)
+
+
+def verdict(hi, lo):
+    if hi is None or lo is None:
+        return "inconclusive (missing predictions)"
+    return "supported (higher)" if hi > lo else ("tie at this n" if hi == lo else "not supported (lower)")
