@@ -1,0 +1,154 @@
+"""DeFine-style factor profiles, for the analogical baseline arm.
+
+Reference: Y. Hu, X. Wang, W. Yao, Y. Lu, D. Zhang, H. Foroosh, D. Yu and F. Liu, "DeFine: Decision-making
+with analogical reasoning over factor profiles," Findings of the Association for Computational
+Linguistics: ACL 2025, pp. 4587-4603, doi:10.18653/v1/2025.findings-acl.238 (arXiv:2410.01772).
+
+As in the paper, each case is summarised into a profile over named factors; for every factor the model
+rates each outcome with a verbal likelihood (very unlikely ... very likely, mapped to 1..6) and the
+ratings are normalised per factor, so a factor is a small probability distribution (a direction with a
+confidence). Analogues are the resolved cases whose profiles have the least KL divergence
+D_KL(P || Q) = sum_i sum_j P(O_ij) log(P(O_ij) / Q(O_ij)) from the target's profile P, K = 5.
+Outcome sets follow the paper: company-specific and macroeconomic factors have two outcomes
+(positive-outlook, unknown-or-uncertain); historical metrics have three (bullish, stable, bearish).
+
+Factors: the proposal uses eight, so eight of the paper's fifteen (Table 1), under the paper's names,
+are kept -- the ones a 10-Q / 10-K can support:
+  Economic Health; Mergers and Major Acquisitions; Regulatory Changes and Legal Issues; Financial
+  Health; Company Growth; Company Product Launches; Supply Chain; Historical Revenue.
+Dropped: Market Sentiment and Investor Psychology and Historical Stock Prices (about investors and
+the share price, which the filings and this pipeline don't carry); Political Events and Government
+Policies, Natural Disasters and Black Swan Events, and Geopolitical Issues (macro events filings
+seldom discuss firm-specifically; what they do say is covered by Economic Health and Regulatory
+Changes); Technological Innovation (largely overlaps Company Product Launches in small-cap filings);
+Historical EPS (the target is revenue, and Historical Revenue carries that signal).
+
+Adaptations: the input is the case's pre-T disclosure facts (situation and action triples, never
+result facts) without role headers, instead of an earnings-call transcript; output is one pipe-
+delimited line per factor instead of JSON; the factor descriptions are ours (the paper's prompt
+template shows only placeholders). Profiles are built once per case at build time and cached.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+from ..cache import cache_get, cache_set
+from ..llm import or_chat
+from ..runtime import log_only
+from ..utils import as_date
+
+_COMPANY = ("positive-outlook", "unknown-or-uncertain")
+_HISTORICAL = ("bullish", "stable", "bearish")
+# name -> (outcomes, short description used in the prompt)
+FACTOR_SPEC = {
+    "Economic Health": (_COMPANY, "the economy and end markets the company sells into"),
+    "Mergers and Major Acquisitions": (_COMPANY, "acquisitions, mergers, divestitures and their integration"),
+    "Regulatory Changes and Legal Issues": (_COMPANY, "regulation, rate cases, litigation and legal matters"),
+    "Financial Health": (_COMPANY, "liquidity, leverage, margins and cash flow"),
+    "Company Growth": (_COMPANY, "customers, volumes, backlog, new markets and expansion"),
+    "Company Product Launches": (_COMPANY, "new products, services and offerings"),
+    "Supply Chain": (_COMPANY, "suppliers, input costs, inventory and logistics"),
+    "Historical Revenue": (_HISTORICAL, "the recent trajectory of reported revenue"),
+}
+FACTORS = tuple(FACTOR_SPEC)
+LIKELIHOOD = {"very unlikely": 1, "unlikely": 2, "somewhat unlikely": 3, "somewhat likely": 4, "likely": 5, "very likely": 6}
+PROFILE_VERSION = 2
+
+PROFILE_SYSTEM_PROMPT = (
+    "You are a financial analyst. You read the disclosed facts of one company for one filing window and "
+    "assess eight factors that bear on its revenue outlook.\n"
+    "For EVERY factor rate the likelihood of EACH of its outcomes using exactly one of these phrases: "
+    "very unlikely, unlikely, somewhat unlikely, somewhat likely, likely, very likely. Then give a "
+    "one-sentence summary that cites the relevant figures from the facts (or says the facts do not mention it).\n"
+    "Output exactly one line per factor, in this order, and nothing else:\n"
+    "FACTOR|<factor name>|<outcome>=<phrase>|<outcome>=<phrase>[|<outcome>=<phrase>]|<summary>\n"
+    "Factors (outcomes in braces):\n"
+    + "\n".join(f"- {f}: {d} {{{', '.join(o)}}}" for f, (o, d) in FACTOR_SPEC.items())
+)
+
+
+def outcomes(factor):
+    return FACTOR_SPEC[factor][0]
+
+
+def profile_input(triples):
+    """Pre-T facts only: result-role triples are dropped, and no role headers are added."""
+    from .triples import serialize_triples
+    keep = [t for t in triples if (t.get("properties", {}).get("role") or "") != "result"]
+    return serialize_triples(keep)
+
+
+def _key(x):
+    return re.sub(r"[^a-z]", "", str(x).lower())
+
+
+def _likelihood(phrase):
+    p = re.sub(r"[^a-z ]", "", str(phrase or "").lower()).strip()
+    return LIKELIHOOD.get(p)
+
+
+def parse_profile(text):
+    """Model output -> {factor: {"p": {outcome: prob}, "summary": str}}. A factor that is missing or
+    unparseable gets the uniform distribution over its outcomes (no information) and an empty summary."""
+    by_key = {_key(f): f for f in FACTORS}
+    out = {}
+    for raw in (text or "").splitlines():
+        line = raw.strip().lstrip("-* ")
+        if not line.upper().startswith("FACTOR|"):
+            continue
+        fields = [x.strip() for x in line.split("|")]
+        if len(fields) < 4:
+            continue
+        name = by_key.get(_key(fields[1]))
+        if name is None or name in out:
+            continue
+        want = {_key(o): o for o in outcomes(name)}
+        scores, summary = {}, ""
+        for fld in fields[2:]:
+            k, sep, v = fld.partition("=")
+            if sep and _key(k) in want:
+                scores[want[_key(k)]] = _likelihood(v)
+            elif not sep:
+                summary = fld
+        if any(scores.get(o) is None for o in outcomes(name)):
+            continue
+        tot = sum(scores[o] for o in outcomes(name))
+        out[name] = {"p": {o: scores[o] / tot for o in outcomes(name)}, "summary": summary}
+    for f in FACTORS:
+        out.setdefault(f, {"p": {o: 1 / len(outcomes(f)) for o in outcomes(f)}, "summary": ""})
+    return out
+
+
+def build_profile(ticker, situation_date, triples, chat=None):
+    """Factor profile of one case (cached per ticker + situation date)."""
+    key = f"profile_v{PROFILE_VERSION}_{ticker}_{as_date(situation_date)}"
+    hit = cache_get(key)
+    if hit is not None:
+        return hit
+    chat = chat or or_chat
+    facts = profile_input(triples)
+    resp, _ = chat(PROFILE_SYSTEM_PROMPT, f"COMPANY: {ticker}\nFACTS:\n{facts}", category="profile", max_tokens=1200)
+    prof = parse_profile(resp)
+    n_parsed = sum(1 for f in FACTORS if prof[f]["summary"] or max(prof[f]["p"].values()) > 1 / len(outcomes(f)) + 1e-9)
+    if n_parsed < len(FACTORS):
+        log_only(f"    {ticker} {situation_date}: profile parsed {n_parsed}/{len(FACTORS)} factors (rest uniform)")
+    cache_set(key, prof)
+    return prof
+
+
+def kl_divergence(p, q, eps=1e-6):
+    """DeFine's profile distance: sum over factors and outcomes of P log(P / Q); target is P."""
+    d = 0.0
+    for f in FACTORS:
+        for o in outcomes(f):
+            a = max(p[f]["p"][o], eps)
+            b = max(q[f]["p"][o], eps)
+            d += a * math.log(a / b)
+    return d
+
+
+def direction(dist):
+    """(most likely outcome, its probability) for one factor."""
+    o = max(dist["p"], key=lambda k: dist["p"][k])
+    return o, dist["p"][o]

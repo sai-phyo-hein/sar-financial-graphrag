@@ -1,0 +1,174 @@
+"""Triple extraction in the compact ``T|PREDICATE|object|label|k=v;...`` format.
+
+The subject is always the company ticker; role, file_date and chunk_id are stamped from known
+values, never taken from the model. Truncated chunks are split in half and re-extracted at the
+same budget (split-and-retry) so tail triples are never silently dropped.
+"""
+from __future__ import annotations
+
+import re
+
+from .. import config as cfg
+from ..cache import cache_get, cache_set
+from ..graph.taxonomy import ACTION_TAXONOMY
+from ..llm import or_chat
+from ..runtime import log_only
+from ..sec.filings import format_company_metadata
+from .chunking import chunk_document_two_stage, number_lines
+from .pronouns import resolve_pronouns
+
+TRIPLE_RECORD_PREFIX = "T|"
+TRIPLE_END_MARKER = "<END>"
+
+# Final prompt as used by the notebook after its 6e (period_end / change_pct / vs) and 6f
+# (action_type) amendments. Cached extractions made with the earlier prompt are reused as-is.
+TRIPLE_EXTRACTION_SYSTEM_PROMPT = f'''You are a knowledge graph extraction engine. The graph connects COMPANIES to the METRICS and things they report. The subject of every triple is ALWAYS the company (its ticker, given in the company context); you extract the metric/thing it relates to and the details.
+
+Emit ONE triple per line, pipe-delimited, exactly 4 fields plus an attributes field:
+{TRIPLE_RECORD_PREFIX}PREDICATE|object_name|object_label|key=value;key=value
+After the last triple, output a line containing only: {TRIPLE_END_MARKER}
+No prose, no JSON, no markdown -- only {TRIPLE_RECORD_PREFIX} lines then {TRIPLE_END_MARKER}.
+
+- PREDICATE: ALL_CAPS verb phrase from the text (REACHED, GREW_AT, EXPANDED_INTO).
+- object_name: the metric or thing (e.g. us-gaap_NetInterestIncome, "new branch network").
+  NEVER put a numeric value as the object -- the value goes in the attributes field.
+  A metric's reporting period is NEVER part of its name -- it goes in attributes
+  (reference_year=2024), never appended to object_name.
+- object_label: a specific PascalCase noun (Metric, Segment, Market), never generic.
+- attributes: semicolon-separated key=value pairs. Use: label=<REL_CATEGORY> (e.g.
+  FINANCIAL_METRIC), value=<number if the fact is a reported figure>,
+  reference_year=<year the figure is for>, period_end=<YYYY-MM-DD when the text says 'as of DATE' or 'ended DATE'>, change_pct=<signed percent when the text states a change, e.g. -3.5>, vs=<what it is compared with, e.g. 'prior-year quarter'>. Omit value/reference_year for non-numeric facts.
+  (The company ticker, the situation/action role, and the source file date + chunk id are
+  added automatically -- do NOT emit them.)
+
+EXAMPLE (company context says ticker: ACA)
+[0001] Net Interest Income was 653615000.0, as of 2024-12-31 (FY).
+{TRIPLE_RECORD_PREFIX}REACHED|us-gaap_NetInterestIncome|Metric|label=FINANCIAL_METRIC;value=653615000.0;reference_year=2024
+{TRIPLE_END_MARKER}
+- For ACTION facts (decisions or moves the company made) also emit action_type=<one of: {", ".join(ACTION_TAXONOMY)}, OTHER_ACTION>.'''
+
+
+def parse_compact_triples(response, ticker, role, file_date, chunk_id):
+    """Parse ``T|PREDICATE|object_name|object_label|k=v;...`` into ticker-subject triples:
+    {subject:{name:ticker,label:"Ticker"}, predicate, object:{name,label}, properties:{...}}.
+    Numeric values live in properties["value"]; a bare-number object is rejected."""
+    triples, skipped = [], 0
+    for raw in response.splitlines():
+        line = raw.strip()
+        if not line.startswith(TRIPLE_RECORD_PREFIX):
+            continue
+        fields = [f.strip() for f in line[len(TRIPLE_RECORD_PREFIX):].split("|")]
+        if len(fields) < 3:
+            skipped += 1
+            continue
+        pred, o_name, o_label = fields[0], fields[1], fields[2]
+        attrs_field = fields[3] if len(fields) > 3 else ""
+        if not pred or not o_name:
+            skipped += 1
+            continue
+        o_name = re.sub(r"\s+Value$", "", o_name)
+        if re.fullmatch(r"[-+]?[\d,.]+(e[-+]?\d+)?", o_name, re.I):
+            skipped += 1
+            continue
+        props = {}
+        for pair in attrs_field.split(";"):
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                if k.strip():
+                    props[k.strip()] = v.strip()
+        props["role"] = role
+        props["file_date"] = str(file_date)
+        props["chunk_id"] = chunk_id
+        triples.append({
+            "subject": {"name": ticker, "label": "Ticker"},
+            "predicate": pred,
+            "object": {"name": o_name, "label": o_label or "Entity"},
+            "properties": props,
+        })
+    if skipped:
+        log_only(f"      ({skipped} malformed record line(s) skipped)")
+    return triples
+
+
+def deduplicate_triples(triples):
+    """Exact-duplicate collapse on (subject, predicate, object, value, reference_year); ignores
+    provenance stamps so the same fact from overlapping chunks collapses to one."""
+    keyed = ("value", "reference_year")
+    seen, out = set(), []
+    for t in triples:
+        props = t.get("properties", {})
+        key = (t["subject"]["name"], t["predicate"], t["object"]["name"], tuple((k, props.get(k)) for k in keyed))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(t)
+    return out
+
+
+def _extract_chunk_content(content, ctx, ticker, role, file_date, chunk_id, budget=None, depth=0, max_depth=6):
+    """Extract one piece of text; on truncation split it in half by lines and recurse at the
+    same budget. If it can't split further, accept the partial result and log it loudly."""
+    if budget is None:
+        budget = min(cfg.EXTRACT_MAX_TOKENS_START, cfg.EXTRACT_MAX_TOKENS_CEILING)
+    if not content.strip():
+        return []
+    numbered, _ = number_lines(content)
+    user = f"COMPANY CONTEXT:\n{ctx}\n\nNUMBERED SOURCE (chunk {chunk_id}):\n{numbered}"
+    resp, finish = or_chat(TRIPLE_EXTRACTION_SYSTEM_PROMPT, user, category="extract", max_tokens=budget)
+    if finish != "length":
+        return parse_compact_triples(resp, ticker, role, file_date, chunk_id)
+    lines = content.split("\n")
+    if len(lines) <= 1 or depth >= max_depth:
+        log_only(f"      chunk {chunk_id} truncated and cannot split further (lines={len(lines)}, depth={depth}) "
+                 "-- accepting PARTIAL (some triples lost)")
+        return parse_compact_triples(resp, ticker, role, file_date, chunk_id)
+    mid = len(lines) // 2
+    log_only(f"      chunk {chunk_id} truncated at budget={budget} -- splitting {len(lines)} lines into "
+             f"{mid}+{len(lines)-mid} and recursing (depth {depth+1})")
+    out = []
+    for part in ("\n".join(lines[:mid]), "\n".join(lines[mid:])):
+        out += _extract_chunk_content(part, ctx, ticker, role, file_date, chunk_id,
+                                      budget=budget, depth=depth + 1, max_depth=max_depth)
+    return out
+
+
+def extract_triples(text, role, company_metadata, file_date, cache_key=None):
+    """Pronoun-resolve -> chunk -> extract per chunk -> dedup. Cached by ``cache_key``."""
+    if not text or not text.strip():
+        return []
+    ticker = company_metadata.get("ticker", "UNKNOWN")
+    if cache_key is not None:
+        cached = cache_get(cache_key)
+        if cached is not None:
+            log_only(f"    {role}: loaded {len(cached)} triple(s) from cache ({cache_key})")
+            return cached
+    # coreference BEFORE chunking: an antecedent can sit in a different chunk than its pronoun
+    text = resolve_pronouns(text, company_metadata, cache_key=f"{cache_key}_resolved" if cache_key else None)
+    chunks = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None)
+    ctx = format_company_metadata(company_metadata)
+    all_triples = []
+    for ch in chunks:
+        all_triples.extend(_extract_chunk_content(ch["content"], ctx, ticker, role, file_date, ch["chunk_id"]))
+    deduped = deduplicate_triples(all_triples)
+    log_only(f"    {role}: {len(deduped)} triple(s) from {len(chunks)} chunk(s)")
+    if cache_key is not None:
+        cache_set(cache_key, deduped)
+    return deduped
+
+
+def serialize_triples(triples):
+    out = []
+    for t in triples:
+        line = f"{t['subject']['name']} {t['predicate']} {t['object']['name']}"
+        props = t.get("properties", {})
+        shown = {k: props[k] for k in ("value", "reference_year") if k in props}
+        if shown:
+            line += " (" + "; ".join(f"{k}={v}" for k, v in shown.items()) + ")"
+        out.append(line)
+    return "\n".join(out)
+
+
+def build_case_text(situation_triples, action_triples):
+    """The retrieval text, embedded once per case (identical for every arm)."""
+    return ("SITUATION:\n" + serialize_triples(situation_triples)
+            + "\n\nACTION:\n" + serialize_triples(action_triples))[:cfg.MAX_CONTEXT_CHARS]
