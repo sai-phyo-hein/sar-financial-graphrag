@@ -191,6 +191,7 @@ RANDOM_SEED = _env_int("RANDOM_SEED", 42)
 ALLOW_INCOMPLETE = _env_bool("ALLOW_INCOMPLETE", False)
 MAX_POPULATE_WORKERS = _env_int("MAX_POPULATE_WORKERS", 4)
 MAX_PREDICT_WORKERS = _env_int("MAX_PREDICT_WORKERS", 4)
+MAX_SEC_READERS = _env_int("MAX_SEC_READERS", 2)       # filings downloaded and parsed at once; each can take 1 GB or more
 MAX_TEXT_WORKERS = _env_int("MAX_TEXT_WORKERS", 4)     # calls at once within one filing, for each populate worker
 
 # ---- agents (final values from notebook section 7d) -----------------------------------------

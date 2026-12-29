@@ -315,6 +315,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *`get_chunks`* shows a passage once. It was repeated for every case that holds the filing, which could fill the whole answer.
   - *A plain rise* in borrowings, loans or deposits is a result, not a financing decision.
   - `MAX_TEXT_WORKERS` (4) sets how many calls run at once within one filing, for each of the `MAX_POPULATE_WORKERS` firms.
+- **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the
+  last 24 were kept: the full build ran out of memory on an 11 GB machine at the fifth firm. Now only the two statements and the
+  text are kept, `MAX_SEC_READERS` (2) filings are parsed at once, and what was read is stored in `concept_cache/filings/`, so a
+  restarted build does not download and parse it again.
   - *Accounting policies* are dropped before the cut, like the disclaimers. Together they were everything that was read of AUB.
   - What a regulator, a customer or a rival did, standing aims and explanations of a result are situation facts, not actions.
   - `build_quality.json` lists why records were rejected, the action types and 20 sample actions with their quotes. The build warns if one type dominates.

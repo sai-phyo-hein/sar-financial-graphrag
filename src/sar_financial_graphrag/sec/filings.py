@@ -9,10 +9,17 @@ from __future__ import annotations
 
 import calendar
 import copy
+import ctypes
+import gc
+import os
+import pickle
 import random
+import re
+import sys
 import threading
 from collections import OrderedDict, defaultdict
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 from .. import config as cfg
 from ..runtime import log_only
@@ -69,19 +76,104 @@ def period_of(f):
     return as_date(getattr(f, "report_date", None) or f.period_of_report)
 
 
-_REPORTS: OrderedDict[int, tuple] = OrderedDict()   # id(filing) -> (filing, parsed report)
+REPORT_VERSION = 1       # bump when what is kept of a filing changes
+_REPORTS: OrderedDict[int, tuple] = OrderedDict()   # id(filing) -> (filing, Report)
 _REPORTS_LOCK = threading.Lock()
 _MAX_REPORTS = 24
+_READERS = threading.BoundedSemaphore(max(1, cfg.MAX_SEC_READERS))
+
+
+class Report:
+    """What the build uses of a filing: its income statement, balance sheet and text, read like edgartools' report.
+    The report itself holds the whole submission, the XBRL facts and the parsed page, often hundreds of MB; keeping
+    the last 24 of those filled the memory of an 11 GB machine at the fifth firm."""
+
+    def __init__(self, parts):
+        self.parts = parts               # name -> ("ok", value) or ("error", what went wrong)
+        self.financials = SimpleNamespace(income_statement=lambda: self._part("income_statement"),
+                                          balance_sheet=lambda: self._part("balance_sheet"))
+        self.doc = SimpleNamespace(text=lambda: self._part("text"))
+
+    def _part(self, name):
+        state, value = self.parts[name]
+        if state == "error":
+            raise ValueError(value)
+        return value
+
+
+def _read_parts(f):
+    """Download and parse one filing, keep the parts of ``Report``, and let go of the rest."""
+    from .statements import statement_df
+    own = copy.copy(f)                    # a Filing holds on to its submission, and the plan keeps every Filing of the study
+    try:
+        rep = own.obj()
+        parts = {}
+        for name, get in (("income_statement", lambda: statement_df(rep.financials, "income_statement")),
+                          ("balance_sheet", lambda: statement_df(rep.financials, "balance_sheet")),
+                          ("text", lambda: rep.doc.text())):
+            try:
+                parts[name] = ("ok", get())
+            except Exception as e:
+                reraise_if_unreachable(e)
+                parts[name] = ("error", f"{type(e).__name__}: {e}")
+        return parts
+    finally:
+        rep = None
+        own.__dict__.clear()
+        own.__dict__.update(f.__dict__)
+        for name in ("html", "xml", "text", "parse"):       # edgartools keeps the last pages it returned
+            getattr(getattr(type(f), name, None), "cache_clear", lambda: None)()
+
+
+def _free_memory():
+    """A parsed report is full of reference cycles, so it stays until a full collection; glibc then keeps the pages."""
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL(None).malloc_trim(0)
+        except (OSError, AttributeError):    # not glibc
+            pass
+
+
+def _parts_path(f):
+    acc = accession(f)
+    return os.path.join(cfg.CACHE_DIR, "filings", f"{re.sub(r'[^A-Za-z0-9-]', '_', str(acc))}_v{REPORT_VERSION}.pkl") if acc else None
+
+
+def _load_parts(path):
+    if path is None or not os.path.exists(path):
+        return None
+    try:
+        with open(path, "rb") as fh:
+            return pickle.load(fh)
+    except Exception as e:                   # half-written, or from another pandas version: read the filing again
+        log_only(f" [cache] ignoring unreadable {path}: {e}")
+        return None
 
 
 def read_report(f):
-    """``f.obj()``, with the last few kept because neighbouring targets and windows share quarters. A copy is
-    read: a Filing holds on to its whole submission, and the plan keeps every Filing of the study."""
+    """The ``Report`` of a filing. The last few are kept in memory, because neighbouring targets and windows share
+    quarters, and every one on disk, so a restarted build does not download and parse it again. At most
+    MAX_SEC_READERS filings are parsed at once."""
     with _REPORTS_LOCK:
         if id(f) in _REPORTS:
             _REPORTS.move_to_end(id(f))
             return _REPORTS[id(f)][1]
-    rep = copy.copy(f).obj()
+    path = _parts_path(f)
+    parts = _load_parts(path)
+    if parts is None:
+        with _READERS:
+            try:
+                parts = _read_parts(f)
+            finally:
+                _free_memory()
+        if path is not None and all(state == "ok" for state, _ in parts.values()):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+            with open(tmp, "wb") as fh:
+                pickle.dump(parts, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, path)
+    rep = Report(parts)
     with _REPORTS_LOCK:
         _REPORTS[id(f)] = (f, rep)
         while len(_REPORTS) > _MAX_REPORTS:

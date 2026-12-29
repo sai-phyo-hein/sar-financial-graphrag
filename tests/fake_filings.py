@@ -27,7 +27,7 @@ def _filing(year, q, scale):
     rep = NS(financials=NS(income_statement=lambda: income, balance_sheet=lambda: balance),
              doc=NS(text=lambda: f"Item 2. Management's Discussion\nWe opened a new plant in {end}.\n"))
     return NS(period_of_report=end, filing_date=end + timedelta(days=40), form="10-K" if q == 4 else "10-Q",
-              accession_no=f"{year}{q}", obj=lambda: rep)
+              accession_no=f"{int(scale)}-{year}{q}", obj=lambda: rep)
 
 
 class _Filings(list):

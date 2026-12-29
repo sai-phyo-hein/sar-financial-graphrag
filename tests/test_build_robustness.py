@@ -270,3 +270,55 @@ def test_a_firm_gets_the_same_targets_in_any_run(fake_world):
     def labels(tickers):
         return {p["ticker"]: [t["target_label"] for t in p["targets"]] for p in build.plan(tickers)}
     assert labels(["BBB"])["BBB"] == labels(["AAA", "BBB"])["BBB"]
+
+
+def test_a_report_is_read_once_kept_small_and_survives_a_restart(monkeypatch, tmp_path):
+    import gc
+    import weakref
+
+    import pandas as pd
+    monkeypatch.setattr(cfg, "CACHE_DIR", str(tmp_path))
+    df = pd.DataFrame({"concept": ["us-gaap_Revenues"], "2025-03-31 (Q1)": [5.0]})
+    parsed = []
+
+    class Parsed:
+        """Holds itself in a cycle and has the filing's downloads, like edgartools' report."""
+        def __init__(self):
+            self.me = self
+            self.financials = NS(income_statement=lambda: df, balance_sheet=lambda: df)
+            self.doc = NS(text=lambda: "the text")
+
+    class Filing:
+        def __init__(self, acc, broken=False):
+            self.accession_no, self.broken = acc, broken
+
+        def obj(self):
+            self.submission = "x" * 1000
+            rep = Parsed()
+            if self.broken:
+                rep.financials = None
+            parsed.append(weakref.ref(rep))
+            return rep
+
+    f = Filing("0001-25-000001")
+    rep = sf.read_report(f)
+    assert rep.doc.text() == "the text" and rep.financials.income_statement().equals(df) and not hasattr(f, "submission")
+    gc.collect()
+    assert parsed[0]() is None
+    again = sf.read_report(Filing("0001-25-000001"))                 # another run: same filing, new object
+    assert len(parsed) == 1 and again.financials.balance_sheet().equals(df)
+    for _ in range(2):                                               # what could not be read is not remembered on disk
+        with pytest.raises(ValueError):
+            sf.read_report(Filing("0001-25-000002", broken=True)).financials.income_statement()
+    assert len(parsed) == 3
+
+
+def test_an_unreachable_sec_is_raised_and_never_stored(monkeypatch, tmp_path):
+    monkeypatch.setattr(cfg, "CACHE_DIR", str(tmp_path))
+
+    def down():
+        raise ConnectionError("no answer")
+    f = NS(accession_no="0001-25-000003", obj=lambda: NS(financials=NS(income_statement=down, balance_sheet=down), doc=NS(text=down)))
+    with pytest.raises(ConnectionError):
+        sf.read_report(f)
+    assert not os.path.exists(tmp_path / "filings")
