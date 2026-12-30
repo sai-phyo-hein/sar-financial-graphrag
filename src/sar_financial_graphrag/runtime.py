@@ -199,6 +199,10 @@ class UsageTracker:
             if usage.get("cost"):
                 c["cost"] += usage["cost"]
 
+    def cost(self):
+        with self._lock:
+            return sum(c["cost"] for c in self.by_cat.values())
+
     def as_dict(self):
         return {cat: dict(stats) for cat, stats in self.by_cat.items()}
 

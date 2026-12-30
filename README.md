@@ -324,6 +324,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Not done:* "we have not repurchased any shares" was a `BUYBACK`; such a record is now rejected.
   - The rules were written on the quotes of about half of the firms and then checked on the other firms.
   - The support test runs on the cached answers, so a rebuild extracts nothing again.
+- **Cost of `measure` (December 2026).** The first run over the 300 targets was stopped after about 25 because of its cost, not its results,
+  and is not used. Without `AGENT_PROVIDER_ONLY`, OpenRouter may send each call to a different provider, and prices for one model differ
+  up to seven times. Pin one provider, so that all arms also run on the same version of the model. Every answer of the agents is now
+  kept in `CACHE_DIR`, so a stopped `measure` goes on where it was. Prompts, tools and scoring are unchanged.
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the
   last 24 were kept: the full build ran out of memory on an 11 GB machine at the fifth firm. Now only the two statements and the
   text are kept, `MAX_SEC_READERS` (2) filings are parsed at once, and what was read is stored in `concept_cache/filings/`, so a

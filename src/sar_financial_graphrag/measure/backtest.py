@@ -116,12 +116,13 @@ def predict():
             futs = {ex.submit(predict_one_ticker, it, shuffle): it[0] for it in items}
             try:
                 for f in futures.as_completed(futs):
-                    st.step(f.result())
+                    st.step(f"{f.result()} | ${USAGE.cost():.2f} so far")
             except BaseException:   # keep what has been paid for, and stop paying for the rest
                 ex.shutdown(wait=False, cancel_futures=True)
                 with STATE.rows_lock:
-                    path = write_json("results_partial.json", {"rows": list(STATE.rows)})
-                warn(f"prediction stopped early; {len(STATE.rows)} finished target(s) saved to {path}")
+                    path = write_json("results_partial.json", {"rows": list(STATE.rows), "usage": USAGE.as_dict()})
+                warn(f"prediction stopped early; {len(STATE.rows)} finished target(s) saved to {path}. "
+                     "Run measure again to go on: answers already paid for are not asked again")
                 raise
     STATE.rows.sort(key=lambda r: r["target_id"])   # threads finish in any order
     rows = STATE.rows

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import re
 import time
 
@@ -111,9 +112,18 @@ def or_chat(system_prompt, user_message, category, max_tokens=4096, temperature=
                         max_tokens=max_tokens, temperature=temperature, provider=cfg.CHAT_PROVIDER)
 
 def or_agent(system_prompt, user_message, category, max_tokens=4096, temperature=0.0):
-    """Chat on AGENT_MODEL, the one model every prediction arm shares."""
-    return chat_model(cfg.AGENT_MODEL, system_prompt, user_message, category,
-                        max_tokens=max_tokens, temperature=temperature, provider=cfg.AGENT_PROVIDER)
+    """Chat on AGENT_MODEL, the one model every prediction arm shares. Every answer is kept, so a ``measure`` that was
+    stopped goes on where it was and pays only for what is missing. The key holds everything the answer depends on,
+    and the arm (``category``): no arm ever reads another arm's answer."""
+    asked = json.dumps([cfg.AGENT_MODEL, cfg.AGENT_PROVIDER, category, system_prompt, user_message, max_tokens, temperature], sort_keys=True)
+    key = f"agent_{hashlib.sha256(asked.encode('utf-8')).hexdigest()}"
+    hit = cache_get(key)
+    if hit is None:
+        hit = chat_model(cfg.AGENT_MODEL, system_prompt, user_message, category,
+                         max_tokens=max_tokens, temperature=temperature, provider=cfg.AGENT_PROVIDER)
+        if hit[0].strip():
+            cache_set(key, hit)
+    return tuple(hit)
 
 def or_judge(system_prompt, user_message, category="judge", max_tokens=1024):
     """Chat on JUDGE_MODEL (no provider pin). Returns the text only."""
