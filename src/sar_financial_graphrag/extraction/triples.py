@@ -64,9 +64,9 @@ _BOILERPLATE = re.compile(r"\bASU\b|\bFASB\b|is (?:calculated|defined|computed|d
                           r"|(?:acquired|assumed) (?:net |intangible )*(?:assets|liabilities)", re.I)
 # the sentence explains a result, or states a standing aim: no decision in it is news of this filing
 _EXPLAINS_OR_AIMS = re.compile(r"\b(?:increase|decrease)\b.{0,60}?\b(?:was|is|were|are)\b|primarily (?:due|related)|step-up|amortization|intangible asset|portfolio of|"
-                               r"cost of product|continues? to|strategy is|shareholder value|return cash", re.I)
+                               r"cost of product|continues? to|strategy is|\bis (?:currently )?approved (?:in|for|to)\b|shareholder value|return cash", re.I)
 _OWN = re.compile(r"\b(?:we|our|us|company|registrant|subsidiary|board)\b", re.I)
-_HYPOTHETICAL = re.compile(r"\b(?:(?-i:may)|might|could|would|if (?:we|the)|(?:in)?ability to|failure to|risks? (?:of|that|related|associated))\b", re.I)
+_HYPOTHETICAL = re.compile(r"\b(?:(?-i:may)|whether|might|could|would|if (?:we|the)|(?:in)?ability to|failure to|risks? (?:of|that|related|associated))\b", re.I)
 # An action is something decided or done, so its verb must be one of these. Any other verb ("related", "calculated",
 # "exposed") describes a result or a state: the record is kept as a situation fact.
 _DECISION_VERB = re.compile(
@@ -81,6 +81,22 @@ _AUXILIARY = {"we", "have", "has", "had", "will", "to", "be", "been", "is", "are
 _RISE_OR_FALL = re.compile(r"(?:rais|lower|cut|reduc|increas)\w*$")
 _DECIDED_AMOUNT = re.compile(r"pric|dividend|guidance|outlook|store|plant|facilit|branch|capacity|workforce|headcount|position|debt|borrow|loan|credit", re.I)
 _BALANCE = re.compile(r"debt|borrow|loan|credit|deposit", re.I)       # "total borrowings increased" is a result
+# Done all the time, or no business decision: treasury work, reserves, pay, routine dividends, paperwork
+_ROUTINE = re.compile(
+    r"\b(?:typically|generally|from time to time|routinely|annually|(?:normal|ordinary) course|as needed|various (?:contractual|agreements|contracts)"
+    r"|marketable securities|(?:debt|agency|treasury|sovereign debt) securities|money market|commercial paper|bank deposits|restricted (?:investments|cash)"
+    r"|valuation allowance|reserves?|allowances?|discount rate|rates? of return|yield curve|asset allocation|tax returns?|income tax"
+    r"|foreign currency (?:gain|loss|forward)|derivative instruments|discontinued operations|treatment duration"
+    r"|(?:stock options|restricted (?:stock|shares)|RSUs|stock grants|incentive compensation|bonus)|bylaws|proxy statement"
+    r"|(?:not|never) (?:declared|paid|entered|completed)|no (?:cash )?dividends|(?:qualitative|impairment|quantitative) (?:[\w]+ ){0,2}(?:analysis|test|assessment)|assumptions|intercompany|signed into law|began (?:trading|recognizing)"
+    r"|judgment|registration statements?|trading plan|policies issued|product mix|mix shift|volume shift|shift in (?:product )?mix|network of|(?:LPU|PSU|FPU|HDU|H Unit|RSU)s?|limited partnership units)\b", re.I)
+_PLAIN_DIVIDEND = re.compile(r"\bdividends?\b", re.I)
+_DIVIDEND_NEWS = re.compile(r"increas|rais|reduc|cut|suspen|special|initiat|resum|eliminat|first (?:ever )?(?:quarterly )?(?:cash )?dividend|dividend policy", re.I)
+# what the company sells, builds or plans in general ("we sell tracking devices"), unless the quote says it is under way or decided
+_STANDING = re.compile(r"(?:sell|develop|enter|invest|purchase|build|expand|extend|offer|issue|acquire|open|introduce|establish|file|submit|design|hire)(?:s|es|ing)?$"
+                       r"|(?:develop|build|expand|extend|invest)ing$")
+_UNDER_WAY = re.compile(r"\b(?:will|plans? to|expects? to|intends? to|agreed|decided|decision|began|begun|started|approved|announced|in the process|are|is|exercised|right to)\b", re.I)
+_OTHERS_ACT = re.compile(r"\b(?:regulators?|plaintiffs?|defendants?|administration|governmental authorities|(?:other )?countries|vendors|noteholders|patients|court|department of|utilities|agenc(?:y|ies))\b[^,;]{0,40}$", re.I)
 _FILING_YEAR = re.compile(r"=== .*? \((\d{4})-\d\d-\d\d\) ===")
 
 
@@ -134,6 +150,8 @@ def _done_by_another(quote, verb, company):
     before = quote[:m.start()] if m else ""
     if not before.strip() or _OWN.search(before) or re.search(r"\b(?:was|were|been|be|is|are)\s+$", before):
         return False
+    if _OTHERS_ACT.search(before):
+        return True
     words = [w for w in re.findall(r"[A-Za-z][\w'\u2019.-]*", before) if w.lower() not in ("on", "in", "upon", "the", "subsequent", "effective")]
     if {_tokens(w)[0] for w in words} & {w for w in _tokens(company) if len(w) > 3}:
         return False
@@ -144,6 +162,15 @@ def _names_what_was_acquired(quote):
     """"products acquired from BDSI" describes products; "we acquired from BDSI its products" is the purchase."""
     m = re.search(r"\bacquired from\b", quote, re.I)
     return m is not None and not re.search(r"\b(?:we|company|have|has)\b", quote[:m.start()], re.I)
+
+
+def _no_decision(quote, name, main, atype):
+    """True for what a company does all the time or only describes: "sell tracking devices", "typically invest funds"."""
+    if _ROUTINE.search(quote) and atype in ("OTHER_ACTION", "CONTRACT_WIN", "PRICE_DECREASE", "CAPEX_INVESTMENT", "PRODUCT_DISCONTINUE", "PRODUCT_LAUNCH", "PARTNERSHIP"):
+        return True
+    if atype in ("OTHER_ACTION", "DIVIDEND_CHANGE", "FINANCING") and main.startswith(("declar", "paid", "pay", "announc", "approv")) and _PLAIN_DIVIDEND.search(f"{name} {quote}") and not _DIVIDEND_NEWS.search(quote):
+        return True
+    return atype == "OTHER_ACTION" and bool(_STANDING.match(main)) and not _UNDER_WAY.search(quote)
 
 
 def checked(triple, chunk_text, filing_year=None, company=""):
@@ -188,7 +215,8 @@ def checked(triple, chunk_text, filing_year=None, company=""):
         in_quote = [y for y in years if str(y) in quote]             # a "2029 Note" says nothing about when
         years = in_quote or years
         old = filing_year and years and max(years) < filing_year - 1
-        if atype and (old or _EXPLAINS_OR_AIMS.search(quote) or _names_what_was_acquired(quote) or _done_by_another(quote, verb.split("_")[0], company)):
+        if atype and (old or _EXPLAINS_OR_AIMS.search(quote) or _names_what_was_acquired(quote)
+                      or _no_decision(quote, name, main, atype) or _done_by_another(quote, verb.split("_")[0], company)):
             atype = None
     props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
     if atype:

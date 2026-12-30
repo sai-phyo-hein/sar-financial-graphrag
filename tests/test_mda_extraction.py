@@ -67,8 +67,7 @@ def test_changing_a_check_does_not_ask_the_model_again(monkeypatch, tmp_path):
     ("A|ACQUISITION|ACQUIRED|Nascent Technology Manufacturing|Company|we acquired Nascent Technology Manufacturing", "ACQUIRED", "ACQUISITION"),
     ("A|MARKET_ENTRY|EXPANDED_INTO|Nascent Technology|Company|we acquired Nascent Technology Manufacturing", "ACQUIRED", "ACQUISITION"),
     ("A|PRICE_INCREASE|RAISED|Belbuca prices|Product|We raised prices on Belbuca in January", "RAISED", "PRICE_INCREASE"),
-    ("A|MARKET_ENTRY|CLOSE|underperforming stores|Facility|We will close 27 underperforming stores by April 2025", "CLOSE", "CAPACITY_REDUCTION"),
-    ("A|DIVIDEND_CHANGE|DECLARED|quarterly dividend|Dividend|declared a quarterly cash dividend on the common stock", "DECLARED", "OTHER_ACTION")])
+    ("A|MARKET_ENTRY|CLOSE|underperforming stores|Facility|We will close 27 underperforming stores by April 2025", "CLOSE", "CAPACITY_REDUCTION")])
 def test_an_action_gets_the_verb_and_type_its_quote_supports(line, verb, atype):
     t = one(line)
     assert (t["predicate"], t["properties"]["action_type"], t["properties"]["role"]) == (verb, atype, "action")
@@ -139,7 +138,42 @@ def test_action_types_of_the_full_mda_trial():
     assert _role_and_type("COMPLETED", "Bearing Insurance", "completed the sale of our equity interest in Bearing Insurance") == "DIVESTITURE"
     assert _role_and_type("ENTERED", "Third Amended & Restated Credit Agreement", "entered into a Third Amended & Restated Credit Agreement") == "FINANCING"
     assert _role_and_type("WIND_DOWN", "China operations", "wind-down of direct operations in China") == "MARKET_EXIT"
-    assert _role_and_type("DECLARED", "cash dividend", "declared a quarterly cash dividend") == "OTHER_ACTION"      # nothing changed
+    assert _role_and_type("DECLARED", "cash dividend", "declared a quarterly cash dividend") == "situation"         # nothing changed
     assert _role_and_type("COMPLETED", "loans", "completed the sale of residential loans to investors") == "OTHER_ACTION"
     assert _role_and_type("ACQUIRED", "BDSI products", "products acquired from BDSI") == "situation"
     assert _role_and_type("ACQUIRED", "Belbuca", "we acquired from BDSI the rights to Belbuca") == "ACQUISITION"
+
+
+def test_action_types_say_what_the_quote_says():
+    """Quotes of the 75-firm build that were OTHER_ACTION or of a wrong type."""
+    for verb, name, quote, want in [
+        ("ENTERED", "European hydraulics business", "entered into a definitive agreement to sell its European hydraulics business", "DIVESTITURE"),
+        ("CLOSED", "Elo7", "we closed the sale of the parent holding company of Elo7", "DIVESTITURE"),
+        ("PURCHASED", "Zelman", "the Company purchased the remaining 25% interest in Zelman", "ACQUISITION"),
+        ("CLOSED", "GRIID", "we closed on our acquisition of GRIID", "ACQUISITION"),
+        ("TERMINATED", "Facility Agreements", "the Company terminated the Facility Agreements", "FINANCING"),
+        ("ENTERED", "factoring agreement", "we entered into a factoring agreement with a financial institution", "FINANCING"),
+        ("REPURCHASED", "2026 Notes", "we repurchased $80.0 million aggregate principal amount of our 2026 Notes", "FINANCING"),
+        ("PURCHASED", "shares", "the Company purchased 111,977 shares of Class A common stock", "BUYBACK"),
+        ("APPROVED", "2025 Plan", "our Board of Directors approved a reduction in force plan, or the 2025 Plan", "COST_PROGRAM"),
+        ("SUBMITTED", "MAA", "we submitted a marketing authorization application, or MAA, to the EMA", "REGULATORY_FILING"),
+        ("CLOSED", "communities", "we closed 47 communities", "CAPACITY_REDUCTION"),
+        ("IMPLEMENTED", "opening offers", "we implemented price increases to each of our opening offers", "PRICE_INCREASE"),
+    ]:
+        assert _role_and_type(verb, name, quote) == want, quote
+
+
+def test_routine_business_is_no_action():
+    for verb, name, quote in [
+        ("SELL", "accessories", "we sell hardware tracking devices and accessories"),
+        ("INVEST", "money market funds", "We typically invest funds held for clients in money market funds"),
+        ("AWARDED", "stock options", "stock options and restricted stock units are awarded to employees"),
+        ("DISCONTINUED", "oncology business", "the results of our oncology business have been reflected as discontinued operations"),
+        ("ISSUED", "guidance", "the federal banking regulators have issued guidance for those institutions"),
+        ("RELEASED", "valuation allowance", "we released $58.7 million of our valuation allowance"),
+    ]:
+        assert _role_and_type(verb, name, quote) == "situation", quote
+    assert _role_and_type("OPEN", "stores", "We plan to open 65 new stores this year") == "CAPACITY_EXPANSION"
+    t = {"subject": {"name": "A"}, "predicate": "REPURCHASE", "object": {"name": "common stock", "label": "Thing"},
+         "properties": {"role": "action", "category": "BUYBACK", "quote": "whether we repurchase more shares of common stock", "chunk_id": 1}}
+    assert tx.checked(t, t["properties"]["quote"]) == (None, "hypothetical")
