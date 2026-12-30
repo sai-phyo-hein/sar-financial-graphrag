@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from ..runtime import log_only, say
+from ..runtime import log_only, say, warn
 from ..utils import as_date
 
 NODE_TABLES = {
@@ -225,6 +225,9 @@ def write_case_graph(cg, conn):
         _bulk_insert(conn, t, data)
     for t, data in rels_by_table.items():
         _bulk_insert(conn, t, data, is_rel=True)
+        stored = rows(conn, f"MATCH ()-[r:{t}]->() RETURN count(r) AS n")[0]["n"]
+        if stored != len(data):          # an edge to a node of another table is dropped without an error
+            warn(f"[ladybug] {t}: only {stored} of {len(data)} edges were stored")
     dims = [len(d["embedding"]) for d in cg["nodes"].values() if d.get("kind") == "Case" and d.get("embedding") is not None]
     if dims:
         _set_meta(conn, "case_dim", dims[0])

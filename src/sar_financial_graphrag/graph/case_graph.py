@@ -18,6 +18,7 @@ Ticker->Entity graph used by the exploration tools is a projection (``project_fl
 """
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 
 import numpy as np
@@ -30,6 +31,16 @@ META_PATH_WEIGHTS = {"metric_sign": 0.40, "action_type": 0.20, "cites": 0.05, "s
                      "same_period": 0.20, "embedding": 0.05}
 # same_period: the precedent's target quarter and result filing form equal the target's
 # (Q4/10-K with Q4/10-K, Q2/10-Q with Q2/10-Q) -- the comparability rule the label itself uses.
+
+
+# The model labels entities freely, and some labels are names of this graph's own node types. An acquired "Company" is
+# not a study firm and a legal "Case" is not a SAR case: such an entity gets another label.
+_OWN_TYPES = {"company": "Organization", "ticker": "Organization", "sector": "Industry", "case": "Entity", "sarcase": "Entity",
+              "actiontype": "Entity"}
+
+
+def entity_label(label):
+    return _OWN_TYPES.get(re.sub(r"[^a-z]", "", label.lower()), label)
 
 
 def fiscal_label(sd):
@@ -60,7 +71,7 @@ def build_case_graph(cases, registries):
     def ent_node(o):
         cid = ent_map[o["name"].strip()]
         lab = R["label"].canonical_name[lab_map[(o.get("label") or "Entity").strip()]]
-        return f"E:{cid}", R["entity"].canonical_name[cid], lab
+        return f"E:{cid}", R["entity"].canonical_name[cid], entity_label(lab)
 
     g = {"nodes": {}, "edges": [], "adjacency": {}, "entity_vecs": {}, "kind": "case_graph"}
 

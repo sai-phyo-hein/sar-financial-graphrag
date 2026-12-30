@@ -325,6 +325,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
 - **Repeated coreference edits (December 2026).** The model can list the same edit many times. Each was applied to the result of the
   one before, so an edit whose new text contains the old one twice could double a line dozens of times. This filled the memory of
   an 11 GB machine and stopped the full build. All edits of a line are now made in one pass, each once.
+- **Entity labels (December 2026).** The model labels entities freely, and "Company", "Sector" or "Case" are also this graph's own
+  node types. An acquired company was then stored as a study firm and lost its `ACTS_ON` edge, and one entity labelled "Case" stopped
+  the full build. Such entities now get another label ("Organization", "Industry", "Entity"), and the build warns if any edge of the
+  case graph does not reach the database.
 - **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
   - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only
     duplicated them. The numeric silver standard therefore has nothing left to compare and reads n/a.
