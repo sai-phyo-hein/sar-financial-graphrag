@@ -369,6 +369,9 @@ def pool_diagnostic(n=5):
         say(f"[pool] {tk} @ {cc['situation_date']}: {v.n_edges()} edges in view, "
             f"{len(cases)} resolved cases ({own} own), {len({c['ticker'] for c in cases})} tickers")
         say("       " + tool_precedent_metrics(v, contains="Revenue", limit=5).replace("\n", "\n       "))
-    if n_all - n_cur < n_cur:
-        warn("[pool] fewer historical windows than targets -- get_historical_windows is finding few same-quarter "
-             "triples; check the plan table for missing quarters")
+    past = Counter(c["ticker"] for c in STATE.case_store)
+    past.subtract(cc.get("ticker", key) for key, cc in STATE.current_cases.items())
+    short = {t: n for t, n in sorted(past.items()) if n < cfg.N_HISTORICAL_WINDOWS}
+    if short:
+        warn(f"[pool] fewer than {cfg.N_HISTORICAL_WINDOWS} past cases for " + ", ".join(f"{t} ({n})" for t, n in short.items())
+             + ": too few earlier filings (a new listing or spin-off), or windows without a comparable revenue figure")

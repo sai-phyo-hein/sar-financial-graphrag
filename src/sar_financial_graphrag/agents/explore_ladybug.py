@@ -38,6 +38,7 @@ _VISIBLE = "f.file_date IS NOT NULL AND f.file_date <= $qd"
 _PUBLIC = "f.result_known_date IS NOT NULL AND f.result_known_date <= $qd"
 _FACT_COLS = ("f.idx AS idx, a.id AS u, b.id AS v, f.predicate AS predicate, f.ticker AS ticker, f.role AS role, "
               "f.value AS value, f.reference_year AS reference_year, f.period_end AS period_end, f.file_date AS file_date, "
+              "f.result_known_date AS result_known_date, "
               f"CASE WHEN {_PUBLIC} THEN f.outcome ELSE NULL END AS outcome, {_PUBLIC} AS outcome_public")
 
 _DBS: dict[str, object] = {}
@@ -93,7 +94,7 @@ def _edge(r):
              "period_end": r["period_end"], "file_date": r["file_date"]}
     props = {k: v for k, v in props.items() if v is not None}
     if r["outcome_public"]:
-        props["outcome"] = r["outcome"]
+        props["outcome"], props["result_known_date"] = r["outcome"], r["result_known_date"]
     return {"u": r["u"], "v": r["v"], "predicate": r["predicate"], "properties": props}
 
 
@@ -197,7 +198,7 @@ def tool_precedent_metrics(lv, contains=None, sector=None, limit=25, strip_roles
                                        sector=sector.lower())]
         where.append("f.ticker IN $tks")
     res = lv.q(f"MATCH (n:FlatNode)-[f:FACT]-(:FlatNode) WHERE {' AND '.join(where)} "
-               "WITH n, f.ticker AS tk, f.file_date AS fd, f.outcome AS oc, min(f.idx) AS i "
+               "WITH n, f.ticker AS tk, f.result_known_date AS rk, f.outcome AS oc, min(f.idx) AS i "
                "RETURN n.name AS name, n.kind AS kind, count(*) AS n_cases, count(DISTINCT tk) AS n_tk, "
                "sum(CASE WHEN oc = 'yes' THEN 1 ELSE 0 END) AS yes, sum(CASE WHEN oc = 'yes' THEN 0 ELSE 1 END) AS no, "
                "sum(CASE WHEN tk = $qt THEN 1 ELSE 0 END) AS own, min(i) AS first ORDER BY first",

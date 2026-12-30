@@ -217,6 +217,12 @@ def render_neighbors(view, nid, edges, strip_roles, limit=30, offset=0):
     return "\n".join(lines)
 
 
+def _case_key(p):
+    """One case of a firm: the day its outcome became public. ``file_date`` is not it: a result fact carries the day
+    its result was filed, which is also the situation date of the firm's next case, with another outcome."""
+    return p.get("ticker"), str(p.get("result_known_date") or p.get("file_date"))[:10]
+
+
 def tool_precedents(view, metric, strip_roles, year=None, sector=None, limit=25):
     """For a metric: every case with a point-in-time-legal outcome on it, with a yes/no tally."""
     nid = node_id_by_name(view, metric)
@@ -242,8 +248,8 @@ def render_precedents(view, nid, edges, strip_roles, year=None, sector=None, lim
         sec = view["nodes"][tnid].get("sector") if tnid is not None else None
         if sector and sector.lower() not in (sec or "").lower():
             continue
-        row = by_case.setdefault((tk, str(p.get("file_date"))[:10]),
-                                 {"ticker": tk, "sector": sec, "vals": {}, "outcome": p["outcome"], "role": p.get("role"), "latest": -1})
+        row = by_case.setdefault(_case_key(p), {"ticker": tk, "sector": sec, "vals": {}, "outcome": p["outcome"], "roles": set(), "latest": -1})
+        row["roles"].add(p.get("role") or "-")
         y, v = p.get("reference_year"), p.get("value")
         if y not in (None, ""):
             row["vals"].setdefault(str(y), fmt_val(v) if v not in (None, "") else "(no value)")
@@ -263,7 +269,7 @@ def render_precedents(view, nid, edges, strip_roles, year=None, sector=None, lim
         ys = " ".join(f"{y}:{v}" for y, v in sorted(r["vals"].items(), reverse=True))
         parts = [r["ticker"], r["sector"] or "-", ys or "-"]
         if not strip_roles:
-            parts.append(f"role={r['role'] or '-'}")
+            parts.append(f"role={'+'.join(sorted(r['roles'], reverse=True))}")
         parts.append(f"outcome={r['outcome']}")
         lines.append(" | ".join(parts))
     if len(rows) > limit:
@@ -290,7 +296,7 @@ def tool_precedent_metrics(view, contains=None, sector=None, limit=25, strip_rol
                 if sector.lower() not in ((view["nodes"][tnid].get("sector") if tnid else "") or "").lower():
                     continue
             s = stats.setdefault(nid, {"cases": set(), "tickers": set(), "own": 0, "yes": 0, "no": 0})
-            key = (p.get("ticker"), str(p.get("file_date"))[:10])
+            key = _case_key(p)
             if key not in s["cases"]:
                 s["cases"].add(key)
                 s["tickers"].add(p.get("ticker"))

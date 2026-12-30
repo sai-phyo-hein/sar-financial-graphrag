@@ -329,6 +329,9 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   node types. An acquired company was then stored as a study firm and lost its `ACTS_ON` edge, and one entity labelled "Case" stopped
   the full build. Such entities now get another label ("Organization", "Industry", "Entity"), and the build warns if any edge of the
   case graph does not reach the database.
+- **Case counts in the graph tools (December 2026, before measuring).** `precedents` and `precedent_metrics` told cases apart by the day
+  a fact was filed. A case's result is filed on the day its firm's next case begins, so many cases counted twice and some facts were
+  shown under the neighbouring case's outcome, in both graph arms. A case is now identified by the day its outcome became public.
 - **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
   - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only
     duplicated them. The numeric silver standard therefore has nothing left to compare and reads n/a.
