@@ -322,6 +322,9 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Accounting policies* are dropped before the cut, like the disclaimers. Together they were everything that was read of AUB.
   - What a regulator, a customer or a rival did, standing aims and explanations of a result are situation facts, not actions.
   - `build_quality.json` lists why records were rejected, the action types and 20 sample actions with their quotes. The build warns if one type dominates.
+- **Repeated coreference edits (December 2026).** The model can list the same edit many times. Each was applied to the result of the
+  one before, so an edit whose new text contains the old one twice could double a line dozens of times. This filled the memory of
+  an 11 GB machine and stopped the full build. All edits of a line are now made in one pass, each once.
 - **Token use (December 2026).** The build costs a fraction of what it did, with the same facts in the graph:
   - *Statements* no longer go through the extractor. They are parsed exactly, as the proposal says; the model's copy only
     duplicated them. The numeric silver standard therefore has nothing left to compare and reads n/a.

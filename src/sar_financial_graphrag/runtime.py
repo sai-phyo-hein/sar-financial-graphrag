@@ -13,6 +13,7 @@ from __future__ import annotations
 import concurrent.futures as futures
 import io
 import logging
+import os
 import sys
 import threading
 import time
@@ -99,6 +100,14 @@ def parallel_map(fn, items, max_workers):
             ex.shutdown(wait=False, cancel_futures=True)
             raise
 
+def memory_used():
+    """", memory 3.1 GB": what this process holds now, or "" where the system does not tell (Linux only)."""
+    try:
+        with open("/proc/self/statm") as f:
+            return f", memory {int(f.read().split()[1]) * os.sysconf('SC_PAGE_SIZE') / 1e9:.1f} GB"
+    except (OSError, ValueError, AttributeError):
+        return ""
+
 def fmt_secs(s):
     s = int(max(0, s))
     if s < 60:
@@ -136,7 +145,7 @@ class Stage:
     def _status(self):
         prog = f"{self.done}/{self.total}" if self.total else f"{self.done} done"
         return (f" ... {self.name}: {prog}, elapsed {fmt_secs(self._elapsed())}{self._eta()}, "
-                f"api calls : {API['calls']} {API['inflight']} in flight"
+                f"api calls : {API['calls']} {API['inflight']} in flight{memory_used()}"
                 + (f", last: {self.last}" if self.last else ""))
 
     def _beat(self):
@@ -163,7 +172,7 @@ class Stage:
                 log_only(detail)
             if self.every and self.done % self.every == 0:
                 tot = f"/{self.total}" if self.total else ""
-                say(f" [{self.done}{tot}] {label} (+{fmt_secs(dt)}, elapsed {fmt_secs(self._elapsed())}{self._eta()})")
+                say(f" [{self.done}{tot}] {label} (+{fmt_secs(dt)}, elapsed {fmt_secs(self._elapsed())}{self._eta()}{memory_used()})")
 
     def __exit__(self, exc_type, exc, tb):
         self._stop.set()

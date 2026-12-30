@@ -63,18 +63,36 @@ def parse_replacement_instructions(response, n_lines):
     return out
 
 
+MAX_REPLACEMENT_CHARS = 200     # a referent is a name
+
+
 def apply_replacements(lines, instructions):
     """Apply edits in place, on whole words only ("it" never inside "profit"); returns the number skipped.
-    An edit is skipped when its text is not on the named line, or when it would touch a number."""
-    skipped = 0
-    for line_num, exact_text, replacement in instructions:
-        idx = line_num - 1
-        if re.search(r"\d", exact_text):
+    An edit is skipped when its text is not on the named line, when it would touch a number, or when its replacement
+    is too long to be a name. All edits of a line are made in one pass over the original line, so none is applied to
+    the text another one put in: a small model repeats an edit such as "the Company" -> "Acme (the Company) and the
+    Company" twenty times or more, which doubled the line each time until the memory was full."""
+    skipped, by_line = 0, {}
+    for line_num, exact, replacement in instructions:
+        if re.search(r"\d", exact) or len(replacement) > MAX_REPLACEMENT_CHARS:
             skipped += 1
-            continue
-        lines[idx], n = re.subn(rf"(?<!\w){re.escape(exact_text)}(?!\w)", lambda _m, r=replacement: r, lines[idx])
-        skipped += n == 0
+        else:
+            by_line.setdefault(line_num - 1, {}).setdefault(exact, replacement)      # a repeated edit counts once
+    for idx, edits in by_line.items():
+        used = set()
+
+        def put(m, edits=edits, used=used):
+            used.add(m.group(0))
+            return edits[m.group(0)]
+        longest_first = "|".join(re.escape(e) for e in sorted(edits, key=len, reverse=True))
+        lines[idx] = re.sub(rf"(?<!\w)(?:{longest_first})(?!\w)", put, lines[idx])
+        skipped += len(edits) - len(used)
     return skipped
+
+
+def overgrown(n_chars, text):
+    """True for a result cached before edits were made in one pass, when repeated edits had multiplied the text."""
+    return n_chars > 2 * len(text) + 10_000
 
 
 PRONOUN_BLOCK_CHARS = 8000     # one call answers for about this much text: its reply has room for every edit in it
@@ -98,7 +116,7 @@ def resolve_pronouns(text, company_metadata, cache_key=None):
         return text
     if cache_key is not None:
         cached = cache_get(cache_key)
-        if cached is not None:
+        if cached is not None and not overgrown(len(cached["text"]), text):
             return cached["text"]
     ctx = format_company_metadata(company_metadata)
 

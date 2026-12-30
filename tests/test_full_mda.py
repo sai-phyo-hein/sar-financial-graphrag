@@ -130,3 +130,18 @@ def test_a_passage_shared_by_several_cases_is_shown_once(fake_world):
         passages = [p.split("\n", 1)[1].split("\n(more")[0] for p in out.split("--- [")[1:]]
         assert len(passages) == len(set(passages)) == 4
     assert stored == memory
+
+
+def test_a_repeated_edit_does_not_multiply_the_text(monkeypatch, tmp_path):
+    line = "The Company grew and the Company paid dividends to its owners."
+    edit = "R|0001|the Company|Acme (the Company) and the Company's"
+    lines = [line]
+    assert pronouns.apply_replacements(lines, pronouns.parse_replacement_instructions("\n".join([edit] * 100 + ["R|0001|its|the Company's"]), 1)) == 0
+    assert lines == ["The Company grew and Acme (the Company) and the Company's paid dividends to the Company's owners."]
+    assert pronouns.apply_replacements([line], [(1, "its", "x" * 500)]) == 1
+
+    monkeypatch.setattr(cfg, "CACHE_DIR", str(tmp_path))                      # what the old code cached is made again
+    monkeypatch.setattr(pronouns, "or_chat", lambda *a, **k: (edit, "stop"))
+    pronouns.cache_set("k", {"text": line * 1000})
+    assert len(pronouns.resolve_pronouns(line, {"ticker": "A"}, cache_key="k")) < 200
+    assert len(pronouns.cache_get("k")["text"]) < 200

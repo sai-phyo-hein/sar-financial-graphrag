@@ -16,7 +16,7 @@ from ..llm import or_chat
 from ..runtime import log_only, parallel_map
 from ..sec.filings import format_company_metadata
 from .chunking import MIN_CHUNK_CHARS, chunk_document_two_stage, number_lines
-from .pronouns import resolve_pronouns
+from .pronouns import overgrown, resolve_pronouns
 
 TRIPLE_END_MARKER = "<END>"
 
@@ -300,7 +300,7 @@ def extract_filing(text, company_metadata, cache_key=None):
     if not text or not text.strip():
         return [], [], Counter()
     hit = cache_get(f"{cache_key}_records") if cache_key else None
-    if hit is None:
+    if hit is None or overgrown(sum(len(c["content"]) for c in hit["chunks"]), text):
         raw = chunk_document_two_stage(text, cache_key=f"{cache_key}_chunks" if cache_key else None, min_chars=MIN_CHUNK_CHARS)
         lines = resolve_pronouns("\n".join(c["content"] for c in raw), company_metadata,
                                  cache_key=f"{cache_key}_resolved" if cache_key else None).split("\n")
