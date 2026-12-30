@@ -9,36 +9,30 @@ from __future__ import annotations
 
 from collections import Counter
 
+import numpy as np
+
 from .. import config as cfg
 from ..extraction.profiles import FACTORS, direction, kl_divergence
 from ..state import STATE
 from ..store import find_case
-from ..utils import as_date, fmt_val
-from .cards import _REV_HINT, metric_rows, yoy
+from ..utils import as_date
+from .question import case_question, question_line
 
 
-def _revenue_line(triples):
-    """The case's revenue figures from the deterministic statement layer (pre-T facts only)."""
-    rows = metric_rows([t for t in triples if (t.get("properties", {}).get("role") or "") != "result"])
-    revs = [(n, r) for n, r in rows.items() if _REV_HINT.search(n) and r["periods"]]
-    if not revs:
-        return "revenue: not reported"
-    revs.sort(key=lambda kv: (0 if kv[1]["stmt"] else 1, -len(kv[1]["periods"])))
-    name, r = revs[0]
-    labs = sorted((lab for lab in r["periods"] if lab), reverse=True)[:3]
-    vals = " ".join(f"{lab[:7]}:{fmt_val(r['periods'][lab])}" for lab in labs)
-    yy = yoy(r)
-    tail = (f" | YoY {yy[0]:+.1f}%" + (f" (prior YoY {yy[2]:+.1f}%)" if yy[2] is not None else "")) if yy else ""
-    return f"{name}: {vals}{tail}"
-
-
-def profile_card(header, profile, triples, outcome=None):
-    lines = [header + (f"  ->  OUTCOME = {outcome}" if outcome is not None else ""), "  " + _revenue_line(triples)]
+def profile_card(header, profile, question, outcome=None):
+    lines = [header + (f"  ->  OUTCOME = {outcome}" if outcome is not None else ""), "  " + question_line(question)]
     for f in FACTORS:
         o, p = direction(profile[f])
         s = profile[f].get("summary") or ""
         lines.append(f"  {f}: {o} ({p:.2f})" + (f" -- {s}" if s else ""))
     return "\n".join(lines)
+
+
+def _cosine(a, b):
+    if a.get("embedding") is None or b.get("embedding") is None:
+        return 0.0
+    u, v = np.asarray(a["embedding"], dtype=np.float64), np.asarray(b["embedding"], dtype=np.float64)
+    return float(u @ v / (np.linalg.norm(u) * np.linalg.norm(v) + 1e-12))
 
 
 def _target(query_ticker, query_situation_date):
@@ -49,10 +43,13 @@ def _target(query_ticker, query_situation_date):
 
 
 def retrieve_analogues(query_ticker, query_situation_date, k=None, sector=None, include_own=True):
-    """Top-k resolved cases by least KL divergence of profiles. [(divergence, case)]"""
+    """Top-k resolved cases by least KL divergence of profiles. [(divergence, case)] The likelihoods are six words, so
+    many cases have exactly the same profile; equal divergences are ordered by the similarity of the case texts (the
+    embeddings every arm's build already has). By date and name, the same few companies came first for every target."""
     k = cfg.K_PRECEDENT_CASES if k is None else k
     qd = as_date(query_situation_date)
-    tp = _target(query_ticker, qd)["profile"]
+    target = _target(query_ticker, qd)
+    tp = target["profile"]
     scored = []
     for c in STATE.case_store:
         if c.get("profile") is None or c.get("result") is None:
@@ -66,7 +63,7 @@ def retrieve_analogues(query_ticker, query_situation_date, k=None, sector=None, 
         if sector and sector.lower() not in (c.get("sector") or "").lower():
             continue
         scored.append((kl_divergence(tp, c["profile"]), c))
-    scored.sort(key=lambda x: (x[0], str(x[1]["situation_date"]), x[1]["ticker"]))
+    scored.sort(key=lambda x: (round(x[0], 9), -_cosine(target, x[1]), str(x[1]["situation_date"]), x[1]["ticker"]))
     return scored[:k]
 
 
@@ -74,7 +71,7 @@ def tool_profile(query_ticker, query_situation_date):
     c = _target(query_ticker, query_situation_date)
     hdr = (f"TARGET {query_ticker} | sector={c.get('sector') or '-'} | standing at T-1 = {str(query_situation_date)[:10]} "
            "| outcome: HIDDEN (this is the prediction)")
-    return profile_card(hdr, c["profile"], c["triples"])
+    return profile_card(hdr, c["profile"], case_question(c))
 
 
 def tool_analogues(query_ticker, query_situation_date, k=None, sector=None, include_own=True, state=None):
@@ -91,5 +88,5 @@ def tool_analogues(query_ticker, query_situation_date, k=None, sector=None, incl
         own = " (target's own earlier window)" if c["ticker"] == query_ticker else ""
         hdr = (f"ANALOGUE {c['ticker']}{own} | sector={c.get('sector') or '-'} | filed {str(c['situation_date'])[:10]} "
                f"| resolved {str(c['result_known_date'])[:10]} | divergence={div:.2f}")
-        lines.append(profile_card(hdr, c["profile"], c["triples"], outcome=c["result"]))
+        lines.append(profile_card(hdr, c["profile"], case_question(c), outcome=c["result"]))
     return "\n".join(lines)

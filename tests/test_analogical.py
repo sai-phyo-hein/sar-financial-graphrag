@@ -48,7 +48,7 @@ def test_analogues_are_point_in_time_and_ranked_by_profile(world):
 
 def test_analogical_arm_runs_with_no_graph_and_no_roles(world):
     build_profiles()
-    chat = ScriptedChat("DECIDE|yes|TGT revenue 200 YoY +12.0% like AAA which resolved yes")
+    chat = ScriptedChat("DECIDE|yes|TGT revenue 110 like AAA which resolved yes")
     d, notes, n = run_agent("analogical", None, "TGT", world["t1"], "test", chat=chat)
     assert d == "yes" and n == 2
     assert "TARGET TGT" in chat.prompts[0][1] and "ANALOGUE AAA" in chat.prompts[1][1]

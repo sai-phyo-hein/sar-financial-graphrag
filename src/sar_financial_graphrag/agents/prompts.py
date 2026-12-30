@@ -49,8 +49,8 @@ PROTOCOL_COMMON = (
     "calls in total. When ready:\n"
     "  DECIDE|yes|<reason>   or   DECIDE|no|<reason>\n"
     "The reason MUST cite (a) {TICKER}'s own numbers and (b) at least one precedent with its outcome.\n"
-    "yes = {TICKER}'s year-over-year revenue change for the target quarter will EXCEED its own prior\n"
-    "same-quarter change (drift-adjusted positive); no = it will not. DECIDE|abstain|<reason> only if\n"
+    "yes = {TICKER}'s year-over-year revenue change for {PERIOD} will EXCEED the change to beat\n"
+    "(drift-adjusted positive); no = it will not. DECIDE|abstain|<reason> only if\n"
     "the precedents genuinely conflict or none exist. Emit exactly ONE line per turn."
 )
 # Defines the tags and nothing else: advice on HOW to use them would be a second difference between the
@@ -61,15 +61,23 @@ SAR_ROLE_GUIDANCE = (
 )
 
 
-def agent_system_prompt(kind, ticker=None):
-    """kind: plaintext | analogical | simple | sar. With ``ticker`` the {TICKER} placeholder is filled."""
+def period_text(annual):
+    return "the target fiscal year (its 10-K reports the full year, not the last quarter)" if annual else "the target quarter"
+
+
+def agent_system_prompt(kind, ticker=None, question=None, annual=False):
+    """kind: plaintext | analogical | simple | sar. With ``ticker`` the {TICKER} placeholder is filled. ``question``: the
+    target's question in numbers (``question.question_line``), the same text in every arm. ``annual``: the outcome is a full year."""
     header = (
         "You are a financial forecasting agent predicting company {TICKER}.\n"
-        "QUESTION: will {TICKER}'s revenue for the target quarter beat its own recent trend --\n"
-        "is the drift-adjusted year-over-year change positive (yes) or not (no)?\n\n"
+        "QUESTION: will {TICKER}'s revenue for {PERIOD} beat its own recent trend --\n"
+        "is the drift-adjusted year-over-year change positive (yes) or not (no)? That is: will its\n"
+        "year-over-year change be larger than the change of the same period one year earlier, the\n"
+        "CHANGE TO BEAT?\n"
+        + (f"{{TICKER}} {question}\n\n" if question else "\n") +
         "You stand at T-1: everything filed on or before T-1 is visible, nothing after.\n\n"
         "HOW TO WORK:\n"
-        "  1. From the notes, state {TICKER}'s trajectory: is revenue growth accelerating or slowing?\n"
+        "  1. From the notes, state {TICKER}'s change to beat and the changes reported since.\n"
         "  2. For each precedent, note whether its trajectory looked like {TICKER}'s and how it resolved.\n"
         "  3. Optionally CALL compare on the 1-2 decisive metrics (or fetch more text).\n"
         "  4. DECIDE, weighing precedents by similarity; {TICKER}'s own earlier windows count.\n\n")
@@ -81,6 +89,7 @@ def agent_system_prompt(kind, ticker=None):
     if kind == "sar":
         parts.append(SAR_ROLE_GUIDANCE)
     out = "".join(parts)
+    out = out.replace("{PERIOD}", period_text(annual))
     return out.replace("{TICKER}", str(ticker)) if ticker is not None else out
 
 

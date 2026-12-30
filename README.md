@@ -333,6 +333,25 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   for changes that it had worked out correctly from two figures it was shown. The graph and profile arms are shown such changes ready-made.
   A change now also counts if the agent's own notes work it out from two figures of the evidence, and "9 months" or "September 30" is not a figure.
   A wrong calculation is still rejected. The rule is the same for every arm; only the reasons for rejections were looked at, no outcomes.
+- **Second setup (December 2026, AFTER the results of the first full run were read).** The first run (`run20261230_170634`, setup 1) is the
+  pre-planned test: always yes 182, plaintext 140, analogical 168, untyped 184, SAR 193, shuffled 189 of 300; H +3.0 points, p = 0.15,
+  firm-clustered 0.14, not significant. A check of its setup then found the faults below. A run with them corrected is a follow-up test on
+  targets whose outcomes were known, not a replacement: report both. The corrections follow from the definition of the label and
+  from what the tools printed. Labels, targets, extracted facts, graph, precedent retrieval of the text and graph arms, and model are unchanged.
+  - *The question in numbers* (`agents/question.py`): no card or profile showed the change to beat (T-4 against T-8), only the latest change
+    and the one before it. Every arm now gets the same line for the target, in the prompt, and for each precedent: the revenue line that is
+    scored, the change to beat, and the changes reported since. For a bank without a total line it says that net interest (or interest) income is used.
+  - *Q4 targets* are scored on the full year of the 10-K; the prompt called it a quarter.
+  - *Graph cards* show the scored line first and no longer print the difference between two successive changes as "accel". Securities
+    "available for sale" and cost of revenue are not sales.
+  - *Precedent cards were cut* at 14,000 characters, about where the fifth card ends. The role tags make the SAR cards longer, so that arm lost more
+    of it than the untyped one. The limit is 30,000 (`AGENT_RESULT_MAX_CHARS`), which holds all five.
+  - *Analogical arm:* it was shown cost of revenue for some firms. Many profiles are identical, and such ties were ordered by date and name, which gave
+    about half of the targets the same five companies; ties are now ordered by the similarity of the case texts.
+  - *Grounding check:* "$273.0M" is supported by a table in millions that shows 273.0, and "9M 2025" is nine months. The same rule holds for every arm.
+  - *`compare`* understands names such as `Revenues_YoY_change`, and lists the shared metrics when it finds nothing.
+  - *Baselines without a model:* "always yes", and the trend rule: yes if the latest reported year-over-year growth is above the growth to beat.
+  - Measuring a build again keeps the earlier `results.json`, `summary.json` and `feasibility_report.json` under their date. `summary.json` names the setup.
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the
   last 24 were kept: the full build ran out of memory on an 11 GB machine at the fifth firm. Now only the two statements and the
   text are kept, `MAX_SEC_READERS` (2) filings are parsed at once, and what was read is stored in `concept_cache/filings/`, so a

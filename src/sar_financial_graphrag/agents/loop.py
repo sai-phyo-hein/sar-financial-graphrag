@@ -30,11 +30,13 @@ from ..graph.quant import pair_yoy
 from ..llm import OpenRouterUnavailable, or_agent
 from ..runtime import warn
 from ..state import STATE
+from ..store import find_case, get_target
 from ..utils import as_date
 from .cards import YEAR_RE
 from .case_tools import tool_compare, tool_precedent_cases, tool_precedent_chunks, tool_situation
 from .explore import tool_get_chunks, tool_neighbors, tool_path, tool_precedent_metrics, tool_precedents, tool_scan_entities
 from .prompts import agent_system_prompt
+from .question import question_line, target_question
 from .shuffle import RoleShuffle
 
 SEEDED = {
@@ -192,7 +194,7 @@ _FIG_RE = re.compile(r"(?<![\w.])-?(\d[\d,]*(?:\.\d+)?)(?:\s?(k|m|b|thousand|mil
 _SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9}
 # not evidence figures: form names, and counts of the precedents themselves ("3 of 5 precedents")
 _NOT_A_FIGURE = re.compile(r"\b10-[KQ]\b|\b\d (?:out )?of (?:the )?\d\b|\b\d (?:similar |resolved )*(?:precedents?|cases?)\b|\b\d{1,2}[- ]months?\b"
-                           r"|\b(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}\b(?![.,]?\d|\s?%)", re.I)
+                           r"|\b[369]M(?= ?(?:FY ?)?(?:19|20)\d{2}\b)|\b(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}\b(?![.,]?\d|\s?%)", re.I)
 _DATE_IN_TEXT = re.compile(r"\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
 
 
@@ -208,6 +210,9 @@ def figures(text):
 
 _PCT_RE = re.compile(r"(?<![\w.])-?(\d[\d,]*(?:\.\d+)?)\s?(?:%|percent\b)", re.I)
 _STMT_FACT = re.compile(r"([A-Za-z][\w-]*[_:]\w+) was (-?\d[\d,]*(?:\.\d+)?), as of (\d{4}-\d{2}-\d{2})(?: \((\w+)\))?")
+
+
+_TABLE_UNIT = re.compile(r"\bin (thousand|million|billion)s\b", re.I)
 
 
 def _half_unit(s):
@@ -248,6 +253,9 @@ def _is_shown(s, scale, pool):
     v = float(s)
     if scale == 1.0:
         return v in pool
+    # a table "in millions" shows 273.0 and the agent rightly says $273.0M; one or two digits could be anything
+    if v in pool and len(s.replace(".", "").strip("0")) >= 3:
+        return True
     return any(abs(e / scale - v) <= _half_unit(s) + 1e-9 for e in pool)
 
 
@@ -285,6 +293,7 @@ def unsupported_figures(reason, evidence, notes=()):
     figures (``_worked_out``). A wrong one is still a fabrication."""
     pool = {float(s) * k for text in evidence for s, k in figures(text)}
     pool |= {float(s) for text in evidence for s, _ in figures(text)}
+    pool |= {float(s) * _SCALE[m.lower()] for text in evidence for m in set(_TABLE_UNIT.findall(text)) for s, k in figures(text) if k == 1.0}
     missing = {s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _is_shown(s, k, pool)}
     if missing:
         missing -= _computed_percentages(reason, pool, evidence)
@@ -353,10 +362,12 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
     audit["grounded"] = None
     agent_cfg = AGENT_CONFIGS[agent_name]
     shuffle = (shuffle or RoleShuffle()) if agent_cfg.get("shuffle_roles") else None
-    sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker)
+    question = question_line(target_question(query_ticker, query_situation_date, get_target(query_ticker, query_situation_date)))
+    form = (find_case(query_ticker, query_situation_date) or {}).get("result_form") or ""
+    sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker, question=question, annual=form.upper().startswith("10-K"))
     max_calls = cfg.AGENT_MAX_TOOL_CALLS
     notes, n_calls, seen, repeat_streak = [], 0, {}, 0
-    evidence = []   # what the tools really returned; decisions are checked against this
+    evidence = [question]   # what the agent was really shown (the question, then tool output); decisions are checked against this
     state = {"precedents": None}
     seen_precedents = {}   # tickers in the order they were shown
     nudged_abstain = False

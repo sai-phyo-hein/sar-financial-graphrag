@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import concurrent.futures as futures
 import datetime as dt
+import os
 
 from .. import config as cfg
 from ..agents.fullctx import run_fullcontext
 from ..agents.loop import run_agent
+from ..agents.question import question_line, target_question, trend_rule
 from ..agents.shuffle import RoleShuffle
 from ..checkpoint import checkpoint, write_json
 from ..graph.flat import largest_component_fraction, point_in_time_view
@@ -26,6 +28,9 @@ from ..utils import as_date
 from .evaluation import accuracy_counts, evaluate, independence_note, majority_baseline, paired_delta_ci, print_evaluation, verdict
 
 ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
+# 1: the first run over the study's 300 targets. 2: after its results were read, so a run with it is a follow-up test and is
+# reported together with the first one (README, "Second setup").
+SETUP = 2
 CONTROL_ARM = "shuffled_graph"   # secondary: not part of H or of the ladder
 
 
@@ -38,6 +43,17 @@ def agent_view(ticker, situation_date):
     from ..agents.explore_ladybug import LadybugView
     from ..agents.retrieval import ladybug_db
     return LadybugView(ladybug_db(), ticker, situation_date)
+
+
+def keep_earlier_results():
+    """Measuring a build again must not overwrite an earlier result: both runs have to be reported."""
+    for name in ("results.json", "summary.json", "feasibility_report.json"):
+        path = os.path.join(cfg.run_dir(), name)
+        if os.path.exists(path):
+            stamp = dt.datetime.fromtimestamp(os.path.getmtime(path)).strftime("%Y%m%d_%H%M%S")
+            kept = f"{path[:-5]}_{stamp}.json"
+            os.replace(path, kept)
+            say(f"[measure] kept the earlier {name} as {os.path.basename(kept)}")
 
 
 def predict_one_ticker(item, shuffle=None):
@@ -70,12 +86,15 @@ def predict_one_ticker(item, shuffle=None):
         except Exception as e:
             log_only(f"    {ticker}: fullctx arm error: {e}")
     a = cc["actual"]
+    question = target_question(ticker, cc["situation_date"], cc)
+    rule = trend_rule(question)
     mc = STATE.majority_class
     tc = cc.get("target_label") or next((c.get("target_label") for c in STATE.case_store
                if c["ticker"] == ticker and as_date(c["situation_date"]) == as_date(cc["situation_date"])), None)
     row = {
         "ticker": ticker, "target_id": key, "cohort": STATE.cohorts.get(ticker),
         "sector": STATE.sector_by_ticker.get(ticker), "actual": a, "naive": mc,
+        "always_yes": "yes", "trend_rule": rule, "trend_rule_correct": (rule == a) if rule else None, "question": question_line(question),
         "plaintext": preds["plaintext"]["decision"], "analogical": preds["analogical"]["decision"],
         "simple_graph": preds["simple_graph"]["decision"],
         "sar_graph": preds["sar_graph"]["decision"], "fullctx": fullctx_dec,
@@ -136,10 +155,10 @@ def predict():
                 raise
     STATE.rows.sort(key=lambda r: r["target_id"])   # threads finish in any order
     rows = STATE.rows
-    acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "plaintext_correct", "analogical_correct", "simple_correct",
+    acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "trend_rule_correct", "plaintext_correct", "analogical_correct", "simple_correct",
                                                  "sar_correct", "shuffled_correct", "fullctx_correct")}
     STATE.summary = {
-        "run_id": cfg.RUN_ID, "n_scored": len([r for r in rows if r.get("actual") is not None]),
+        "run_id": cfg.RUN_ID, "setup": SETUP, "n_scored": len([r for r in rows if r.get("actual") is not None]),
         "majority_class": STATE.majority_class, "base_rate": STATE.base_rate, "accuracy": acc,
         # the proposal's ladder: text floor -> analogical (published baseline) -> untyped graph -> SAR graph;
         # only the last step is the hypothesis H
@@ -156,11 +175,12 @@ def predict():
                    "prediction_cutoff": str(cfg.PREDICTION_MODEL_CUTOFF)},
         "usage": USAGE.as_dict(),
     }
+    keep_earlier_results()
     write_json("results.json", {"summary": STATE.summary, "rows": rows})
     write_json("summary.json", STATE.summary)
     checkpoint("predict")
     say(f"\n[run {cfg.RUN_ID}] {STATE.summary['n_scored']} scored | majority '{STATE.majority_class}'")
-    for lbl, key in (("majority", "naive_correct"), ("plaintext", "plaintext_correct"), ("analogical", "analogical_correct"),
+    for lbl, key in (("majority", "naive_correct"), ("trend", "trend_rule_correct"), ("plaintext", "plaintext_correct"), ("analogical", "analogical_correct"),
                      ("simple", "simple_correct"), ("sar", "sar_correct"), ("shuffled", "shuffled_correct")):
         c, n = acc[key]
         say(f"  {lbl:9s} {c}/{n}" if n else f"  {lbl:9s} n/a")

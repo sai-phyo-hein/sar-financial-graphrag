@@ -7,11 +7,17 @@ from .. import config as cfg
 from ..state import STATE
 from ..utils import as_date, fmt_val
 from .explore import kind_label, pred_label
+from .question import question_line
 
 _REV_HINT = re.compile(r"revenue|sales|netsales|topline", re.I)
+_NOT_REV = re.compile(r"cost ?of|costs ?and|for-?sale|deferred|unearned", re.I)      # "AvailableForSaleSecurities" is not sales
 ISO_RE = re.compile(r"^(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 YEAR_RE = re.compile(r"(19|20)\d{2}")
 _BASE_NAME = re.compile(r" \[(?:FY, 10-K|Q, 10-Q)\]")   # period suffix added by metric_rows
+
+
+def is_revenue_like(name):
+    return bool(_REV_HINT.search(name)) and not _NOT_REV.search(name)
 
 
 def canon_metric(raw):
@@ -138,7 +144,7 @@ def fmt_metric_line(name, r, strip_roles, hide_kind=None):
         if yy:
             s = f"YoY {yy[0]:+.1f}% @{yy[1][:7]}"
             if yy[2] is not None:
-                s += f" (prior YoY {yy[2]:+.1f}% -> accel {yy[0]-yy[2]:+.1f}pp)"
+                s += f" (YoY one period before {yy[2]:+.1f}%)"
             parts.append(s)
     else:
         parts.append(pred_label(r["pred"], strip_roles))
@@ -147,18 +153,21 @@ def fmt_metric_line(name, r, strip_roles, hide_kind=None):
     return " | ".join(parts)
 
 
-def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_actions=None, shuffle=None, ticker=None):
-    """Revenue-like metrics first, newest first, with YoY deltas. Both graph arms
+def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_actions=None, shuffle=None, ticker=None,
+              question=None):
+    """The revenue line that is scored first (``question``), then revenue-like metrics, newest first, with YoY deltas.
+    A precedent's card also states its own question in numbers, as in every arm. Both graph arms
     get the same facts in the same order; only the SAR arm gets the role headings and tags.
     ``shuffle`` (a ``RoleShuffle``, with ``ticker``): the same facts under randomly assigned headings."""
     max_metrics = cfg.CARD_MAX_METRICS if max_metrics is None else max_metrics
     max_actions = cfg.CARD_MAX_ACTIONS if max_actions is None else max_actions
     rows = metric_rows(triples)
+    scored = canon_metric(question["concept"]) if question else None
 
     def _score(kv):
         name, r = kv
         latest = max((year_int(lab) or 0 for lab in r["periods"] if lab and lab != "n/a"), default=0)
-        return (0 if _REV_HINT.search(name) else 1, 0 if r["stmt"] else 1, -latest, 0 if r["periods"] else 1)
+        return (0 if _BASE_NAME.sub("", name) == scored else 1 if is_revenue_like(name) else 2, 0 if r["stmt"] else 1, -latest, 0 if r["periods"] else 1)
 
     sit = sorted([kv for kv in rows.items() if kv[1]["role"] not in ("action", "result")], key=_score)
     act = sorted([kv for kv in rows.items() if kv[1]["role"] == "action"], key=_score)
@@ -179,6 +188,8 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
         act = [f for f in facts if f[1]["role"] == "action"]
     hide_kind = strip_roles or shuffle is not None
     lines = [header + (f"  ->  OUTCOME = {outcome}" if outcome is not None else "")]
+    if outcome is not None:
+        lines.append("  " + question_line(question))
     if strip_roles:
         # exactly the facts the SAR card shows, in the same order, without the tags: the two graph
         # arms differ only in the typing, not in which facts they see or where they see them

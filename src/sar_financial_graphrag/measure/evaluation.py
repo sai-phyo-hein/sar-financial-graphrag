@@ -9,8 +9,9 @@ from collections import Counter, defaultdict
 from .. import config as cfg
 from ..runtime import say
 
-ARMS = [("majority", "naive"), ("plaintext", "plaintext"), ("analogical", "analogical"), ("untyped", "simple_graph"),
+ARMS = [("majority", "naive"), ("always yes", "always_yes"), ("trend rule", "trend_rule"), ("plaintext", "plaintext"), ("analogical", "analogical"), ("untyped", "simple_graph"),
         ("sar", "sar_graph")]
+NO_MODEL = ("naive", "always_yes", "trend_rule")
 CONTROL = ("shuffled", "shuffled_graph")   # secondary control arm, reported when it was run
 
 
@@ -164,7 +165,8 @@ def evaluate(rows):
           "base_rate_yes": sum(1 for r in rows if r["actual"] == "yes") / max(1, n_targets),
           "arms": {}, "ladder": {}}
     has_control = any(CONTROL[1] in r for r in rows)
-    for lbl, key in ARMS + ([CONTROL] if has_control else []):
+    arms = [(lbl, key) for lbl, key in ARMS if key == "naive" or key not in NO_MODEL or any(key in r for r in rows)]
+    for lbl, key in arms + ([CONTROL] if has_control else []):
         tp, tn, fp, fn, n_abs = confusion(rows, key)
         n = tp + tn + fp + fn
         acc = wilson(tp + tn, n)
@@ -185,6 +187,9 @@ def evaluate(rows):
     ev["ladder"]["untyped_vs_plaintext (baseline, confirm)"] = paired_delta_ci(rows, "plaintext", "simple_graph")
     ev["ladder"]["sar_vs_untyped (HYPOTHESIS H)"] = paired_delta_ci(rows, "simple_graph", "sar_graph")
     ev["ladder"]["sar_vs_majority"] = paired_delta_ci(rows, "naive", "sar_graph")
+    for _, key in arms:       # what a forecast is worth without any model
+        if key in ("always_yes", "trend_rule"):
+            ev["ladder"][f"sar_vs_{key}"] = paired_delta_ci(rows, key, "sar_graph")
     # secondary control (not H): does the MEANING of the roles help, or only the headings and tags?
     ev["control"] = {
         "sar_vs_shuffled (meaning of the roles)": paired_delta_ci(rows, CONTROL[1], "sar_graph"),
@@ -194,7 +199,7 @@ def evaluate(rows):
     cohorts = sorted({r["cohort"] for r in rows if r.get("cohort")})
     ev["sar_vs_untyped_by_cohort"] = {c: paired_delta_ci([r for r in rows if r.get("cohort") == c], "simple_graph", "sar_graph")
                                       for c in cohorts}
-    ev["no_answer_because"] = {lbl: abstention_reasons(rows, key) for lbl, key in ARMS + ([CONTROL] if has_control else []) if key != "naive"}
+    ev["no_answer_because"] = {lbl: abstention_reasons(rows, key) for lbl, key in ARMS + ([CONTROL] if has_control else []) if key not in NO_MODEL}
     ev["secondary_attempted_by_both"] = {
         "analogical_vs_plaintext": paired_delta_ci(rows, "plaintext", "analogical", abstain_policy="skip"),
         "untyped_vs_analogical": paired_delta_ci(rows, "analogical", "simple_graph", abstain_policy="skip"),
