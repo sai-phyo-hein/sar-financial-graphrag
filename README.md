@@ -321,6 +321,7 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
     Notes, facilities, factoring and preferred stock are `FINANCING`, not `BUYBACK`, `LITIGATION` or `PARTNERSHIP`.
   - *Not an action:* what a company does all the time ("sell tracking devices", "typically invest"), reserves, pay, paperwork, what regulators or
     plaintiffs did, and a declared dividend that did not change. They stay in the graph as situation facts.
+  - *Not done:* "we have not repurchased any shares" was a `BUYBACK`; such a record is now rejected.
   - The rules were written on the quotes of about half of the firms and then checked on the other firms.
   - The support test runs on the cached answers, so a rebuild extracts nothing again.
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the

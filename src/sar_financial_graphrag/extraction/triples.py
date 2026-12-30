@@ -97,6 +97,7 @@ _STANDING = re.compile(r"(?:sell|develop|enter|invest|purchase|build|expand|exte
                        r"|(?:develop|build|expand|extend|invest)ing$")
 _UNDER_WAY = re.compile(r"\b(?:will|plans? to|expects? to|intends? to|agreed|decided|decision|began|begun|started|approved|announced|in the process|are|is|exercised|right to)\b", re.I)
 _OTHERS_ACT = re.compile(r"\b(?:regulators?|plaintiffs?|defendants?|administration|governmental authorities|(?:other )?countries|vendors|noteholders|patients|court|department of|utilities|agenc(?:y|ies))\b[^,;]{0,40}$", re.I)
+_NOT_DONE = r"\b(?:not|never|n't|no longer)\s+(?:yet\s+|been\s+|declared\s+or\s+)?"      # "we have not repurchased any shares"
 _FILING_YEAR = re.compile(r"=== .*? \((\d{4})-\d\d-\d\d\) ===")
 
 
@@ -190,6 +191,8 @@ def checked(triple, chunk_text, filing_year=None, company=""):
         return None, "disclaimer, definition or accounting"
     if _HYPOTHETICAL.search(quote):
         return None, "hypothetical"
+    if p["role"] == "action" and re.search(_NOT_DONE + re.escape(triple["predicate"].split("_")[0]) + r"\b", quote, re.I):
+        return None, "the quote says it was not done"
     said, spoken = {w[:4] for w in _words(quote)}, _tokens(quote)
     if not any(w[:4] in said for w in _words(name)):
         return None, "quote does not name the object"

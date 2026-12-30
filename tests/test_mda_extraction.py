@@ -177,3 +177,12 @@ def test_routine_business_is_no_action():
     t = {"subject": {"name": "A"}, "predicate": "REPURCHASE", "object": {"name": "common stock", "label": "Thing"},
          "properties": {"role": "action", "category": "BUYBACK", "quote": "whether we repurchase more shares of common stock", "chunk_id": 1}}
     assert tx.checked(t, t["properties"]["quote"]) == (None, "hypothetical")
+
+
+def test_what_was_not_done_is_no_action():
+    for verb, quote in [("REPURCHASED", "we have not repurchased any shares under the 2024 stock repurchase program"),
+                        ("DECLARED", "we have never declared or paid dividends")]:
+        t = {"subject": {"name": "A"}, "predicate": verb, "object": {"name": "shares or dividends", "label": "Thing"},
+             "properties": {"role": "action", "category": "BUYBACK", "quote": quote, "chunk_id": 1}}
+        assert tx.checked(t, quote) == (None, "the quote says it was not done")
+    assert _role_and_type("REPURCHASED", "shares", "we repurchased shares that were not retired") == "BUYBACK"
