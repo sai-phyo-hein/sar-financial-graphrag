@@ -27,7 +27,7 @@ import re
 
 from .. import config as cfg
 from ..graph.quant import pair_yoy
-from ..llm import or_agent
+from ..llm import OpenRouterUnavailable, or_agent
 from ..runtime import warn
 from ..state import STATE
 from ..utils import as_date
@@ -173,6 +173,8 @@ def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles
                 view, contains=kv.get("contains"), sector=kv.get("sector"), limit=int(kv.get("limit", 25)), strip_roles=hide_kinds)
         if name == "path":
             return (X.tool_path if lb else tool_path)(view, kv.get("from", ""), kv.get("to", ""), strip_roles)
+    except OpenRouterUnavailable:           # an outage must stop the run, not reach the agent as a tool result
+        raise
     except Exception as e:
         return f"ERROR: {type(e).__name__}: {e}"
     return "ERROR: unknown tool"

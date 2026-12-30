@@ -65,6 +65,9 @@ def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, time
                 time.sleep(wait)
                 last_err = RuntimeError("429 rate limited")
                 continue
+            if r.status_code in (401, 403, 404) and re.match(r"\s*<(?:!doctype|html)", r.text, re.I):
+                # a web page, not an answer of the API: its bot protection ("Just a moment..."), which passes
+                raise RuntimeError(f"{r.status_code} with a web page instead of an answer (OpenRouter's bot protection)")
             moderated = r.status_code == 403 and re.search(r"moderat|flagged", r.text, re.I)   # this input only
             if r.status_code in _STOP and not moderated:
                 raise StopRun(f"OpenRouter returned {r.status_code} for {payload.get('model')}: {_STOP[r.status_code]}. "

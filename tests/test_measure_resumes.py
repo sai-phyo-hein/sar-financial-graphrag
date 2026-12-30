@@ -45,3 +45,24 @@ def test_the_check_names_the_provider_and_its_price(monkeypatch, capsys):
     monkeypatch.setattr(llm, "openrouter_post", lambda path, payload: {"provider": "DeepInfra", "usage": {"prompt_tokens": 90, "completion_tokens": 10, "cost": 1e-5}})
     llm.preflight()
     assert "served by DeepInfra, about $0.10 per million tokens" in capsys.readouterr().out
+
+
+def test_a_bot_protection_page_is_retried_and_an_outage_stops_the_run(world, monkeypatch):
+    from types import SimpleNamespace as NS
+    page = NS(status_code=403, text='<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title>')
+    good = NS(status_code=200, text="", raise_for_status=lambda: None, json=lambda: {"choices": [{"message": {"content": "ok"}}]})
+    replies = [page, page, good]
+    monkeypatch.setattr(cfg, "OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: replies.pop(0))
+    assert llm.openrouter_post("/chat/completions", {"model": "m"})["choices"]
+    replies[:] = [NS(status_code=403, text='{"error": {"message": "key not allowed"}}')]
+    with pytest.raises(StopRun, match="403"):
+        llm.openrouter_post("/chat/completions", {"model": "m"})
+
+    def down(*a, **k):
+        raise llm.OpenRouterUnavailable("down")
+    monkeypatch.setattr(backtest, "agent_view", lambda *a: None)
+    monkeypatch.setattr(backtest, "run_agent", down)
+    with pytest.raises(StopRun, match="did not answer"):
+        backtest.predict_one_ticker(("AAA", {"ticker": "AAA", "actual": "yes", "situation_date": world["t1"]}))

@@ -19,6 +19,7 @@ from ..agents.loop import run_agent
 from ..agents.shuffle import RoleShuffle
 from ..checkpoint import checkpoint, write_json
 from ..graph.flat import largest_component_fraction, point_in_time_view
+from ..llm import OpenRouterUnavailable
 from ..runtime import USAGE, Stage, StopRun, log_only, say, warn
 from ..state import STATE
 from ..utils import as_date
@@ -53,6 +54,8 @@ def predict_one_ticker(item, shuffle=None):
                                                 shuffle=shuffle)
         except (KeyError, TypeError, NameError, AttributeError, AssertionError, IndexError) as e:
             raise RuntimeError(f"{ticker}/{agent}: programming error in the agent loop -- {type(e).__name__}: {e}") from e
+        except OpenRouterUnavailable as e:      # an outage is not an abstention: stop, and go on later from the saved answers
+            raise StopRun(f"OpenRouter did not answer for {ticker}/{agent} ({str(e)[:200]}). Run the same command again later") from e
         except Exception as e:
             warn(f"{ticker}/{agent}: agent failed ({type(e).__name__}: {str(e)[:120]}) -- counted as an abstention")
             decision, notes, ncalls = None, [f"agent error: {type(e).__name__}: {e}"], 0
