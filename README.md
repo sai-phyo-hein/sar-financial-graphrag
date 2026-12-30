@@ -328,6 +328,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   and is not used. Without `AGENT_PROVIDER_ONLY`, OpenRouter may send each call to a different provider, and prices for one model differ
   up to seven times. Pin one provider, so that all arms also run on the same version of the model. Every answer of the agents is now
   kept in `CACHE_DIR`, so a stopped `measure` goes on where it was. Prompts, tools and scoring are unchanged.
+- **Grounding check (December 2026, before the run that counts).** In the stopped run the text arm lost 7 of 26 decisions to this check, mostly
+  for changes that it had worked out correctly from two figures it was shown. The graph and profile arms are shown such changes ready-made.
+  A change now also counts if the agent's own notes work it out from two figures of the evidence, and "9 months" or "September 30" is not a figure.
+  A wrong calculation is still rejected. The rule is the same for every arm; only the reasons for rejections were looked at, no outcomes.
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the
   last 24 were kept: the full build ran out of memory on an 11 GB machine at the fifth firm. Now only the two statements and the
   text are kept, `MAX_SEC_READERS` (2) filings are parsed at once, and what was read is stored in `concept_cache/filings/`, so a

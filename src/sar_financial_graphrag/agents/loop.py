@@ -189,7 +189,8 @@ NODATA_RE = re.compile(r"\b(?:lack of|insufficient|not enough|absence of|without
 _FIG_RE = re.compile(r"(?<![\w.])-?(\d[\d,]*(?:\.\d+)?)(?:\s?(k|m|b|thousand|million|billion)\b)?", re.I)
 _SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9}
 # not evidence figures: form names, and counts of the precedents themselves ("3 of 5 precedents")
-_NOT_A_FIGURE = re.compile(r"\b10-[KQ]\b|\b\d (?:out )?of (?:the )?\d\b|\b\d (?:similar |resolved )*(?:precedents?|cases?)\b", re.I)
+_NOT_A_FIGURE = re.compile(r"\b10-[KQ]\b|\b\d (?:out )?of (?:the )?\d\b|\b\d (?:similar |resolved )*(?:precedents?|cases?)\b|\b\d{1,2}[- ]months?\b"
+                           r"|\b(?:january|february|march|april|may|june|july|august|september|october|november|december) \d{1,2}\b(?![.,]?\d|\s?%)", re.I)
 _DATE_IN_TEXT = re.compile(r"\b((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
 
 
@@ -241,24 +242,51 @@ def _computed_percentages(reason, pool, evidence):
             if any(abs(c - float(s)) <= _half_unit(s) + slack + 1e-9 for c, slack in changes)}
 
 
-def unsupported_figures(reason, evidence):
+def _is_shown(s, scale, pool):
+    v = float(s)
+    if scale == 1.0:
+        return v in pool
+    return any(abs(e / scale - v) <= _half_unit(s) + 1e-9 for e in pool)
+
+
+def _worked_out(notes, pool):
+    """Changes that a note works out from two figures it names beside them ("$955,481, up from $664,240, a 43.8% increase"):
+    both figures must be in the evidence and the arithmetic must be right."""
+    out = set()
+    for note in notes:
+        nums = [(m.start(), m.group(1).replace(",", ""), _SCALE.get((m.group(2) or "").lower(), 1.0), bool(_PCT_RE.match(note, m.start(1))))
+                for m in _FIG_RE.finditer(note)]
+        amounts = [(at, float(s) * k, _half_unit(s) * k if k != 1.0 else 0.0) for at, s, k, pct in nums
+                   if not pct and not (YEAR_RE.fullmatch(s) and k == 1.0) and float(s) >= 10 ** (k == 1.0) and _is_shown(s, k, pool)]
+        for at, s, k, pct in nums:
+            near = [(v, err) for pos, v, err in amounts if pos != at and abs(pos - at) <= 150]
+            for i, (a, ea) in enumerate(near):
+                for b, eb in near[i + 1:]:
+                    if a == b:
+                        continue
+                    if pct:
+                        ok = any(abs(abs(x / y - 1) * 100 - float(s)) <= _half_unit(s) + 100 * x / y * (ex / x + ey / y) + 1e-9
+                                 for x, ex, y, ey in ((a, ea, b, eb), (b, eb, a, ea)))
+                    else:                                # "$44.4 million (from $273.0 to $317.4)": the table is in millions
+                        ok = any(abs(abs(a - b) - float(s) * u) <= _half_unit(s) * u + ea + eb + 1e-9 for u in {1.0, k})
+                    if ok:
+                        out.add(s)
+    return out
+
+
+def unsupported_figures(reason, evidence, notes=()):
     """Figures cited in a decision that occur nowhere in ``evidence`` (fabrication guard). Whole
     numbers are compared, so a cited 5 is not found inside 1500. An amount cited with a unit also
     matches the full figure it rounds (110M for 110,234,000), because the text arms are shown raw
-    statement values and the graph arms formatted ones. A percentage also counts if it is correct arithmetic on
-    shown figures (``_computed_percentages``); a wrong one is still a fabrication."""
+    statement values and the graph arms formatted ones. A change also counts if it is correct arithmetic on shown
+    figures: a percentage (``_computed_percentages``), or one that the agent's own ``notes`` work out from two shown
+    figures (``_worked_out``). A wrong one is still a fabrication."""
     pool = {float(s) * k for text in evidence for s, k in figures(text)}
     pool |= {float(s) for text in evidence for s, _ in figures(text)}
-
-    def _found(s, scale):
-        v = float(s)
-        if scale == 1.0:
-            return v in pool
-        tol = 0.5 * 10 ** -len(s.partition(".")[2]) + 1e-9
-        return any(abs(e / scale - v) <= tol for e in pool)
-
-    missing = {s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _found(s, k)}
-    return sorted(missing - _computed_percentages(reason, pool, evidence)) if missing else []
+    missing = {s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _is_shown(s, k, pool)}
+    if missing:
+        missing -= _computed_percentages(reason, pool, evidence)
+    return sorted(missing - _worked_out([*notes, reason], pool)) if missing else []
 
 
 _OUTCOME_LINE = re.compile(r"\boutcome ?= ?(?:yes|no)\b", re.I)
@@ -271,7 +299,7 @@ def tickers_with_outcome(text):
     return {w for line in text.splitlines() if _OUTCOME_LINE.search(line) for w in re.findall(r"[A-Z][A-Z0-9.-]*", line)} & known
 
 
-def decision_is_grounded(reason, evidence, precedent_tickers, query_ticker=None):
+def decision_is_grounded(reason, evidence, precedent_tickers, query_ticker=None, notes=()):
     """Must cite numbers, all of which occur in ``evidence`` (the tool output the agent was shown, not
     its own notes, which it could have written wrongly), must not be a 'no data' rationale, and must
     name a precedent ticker, in capitals ("way" is not WAY). Every reason names the target, so when the
@@ -280,7 +308,7 @@ def decision_is_grounded(reason, evidence, precedent_tickers, query_ticker=None)
         return False
     if not NUM_RE.search(reason):
         return False
-    if unsupported_figures(reason, evidence):
+    if unsupported_figures(reason, evidence, notes):
         return False
     cited = {t for t in precedent_tickers if re.search(rf"\b{re.escape(t)}\b", reason)}
     return bool(cited - {query_ticker}) or (query_ticker in precedent_tickers and bool(_OWN_WINDOW.search(reason)))
@@ -412,7 +440,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 return None, notes, n_calls
             d = parse_decision(f"decide|{verdict}")
             if d is not None:
-                if decision_is_grounded(reason, evidence, prec_tickers, query_ticker):
+                if decision_is_grounded(reason, evidence, prec_tickers, query_ticker, notes):
                     audit["grounded"] = True
                     notes.append(f"DECISION: {d} -- {reason}")
                     return d, notes, n_calls
@@ -420,13 +448,13 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 # (unless a later attempt in this run passes)
                 audit["grounded"] = False
                 if force:
-                    bad = unsupported_figures(reason, evidence)
+                    bad = unsupported_figures(reason, evidence, notes)
                     why = f"figures not in the evidence: {', '.join(bad[:6])}" if bad else "no figure or precedent cited"
                     notes.append(f"DECISION: abstain (wanted {d}; {why}) -- {reason}")
                     return None, notes, n_calls
                 # The rejected figures are NOT echoed back: this message is itself summarised into a
                 # note, and echoing them would launder a fabricated number into the notes.
-                bad = unsupported_figures(reason, evidence)
+                bad = unsupported_figures(reason, evidence, notes)
                 pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
                                    "exactly as the tools showed them, or a percentage together with the two figures it comes from. ") if bad else "DECIDE rejected: ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
