@@ -188,9 +188,10 @@ class UsageTracker:
 
     def __init__(self):
         self.by_cat = defaultdict(lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0})
+        self.providers = defaultdict(float)      # which provider was paid how much
         self._lock = threading.Lock()
 
-    def record(self, category, usage):
+    def record(self, category, usage, provider=None):
         with self._lock:
             c = self.by_cat[category]
             c["calls"] += 1
@@ -198,6 +199,8 @@ class UsageTracker:
             c["completion_tokens"] += usage.get("completion_tokens") or 0
             if usage.get("cost"):
                 c["cost"] += usage["cost"]
+            if provider:
+                self.providers[provider] += usage.get("cost") or 0.0
 
     def cost(self):
         with self._lock:
@@ -216,6 +219,8 @@ class UsageTracker:
             tot_p += stats["prompt_tokens"]
             tot_c += stats["completion_tokens"]
             tot_cost += stats["cost"]
+        if self.providers:
+            say("  paid to: " + ", ".join(f"{p} ${c:.4f}" for p, c in sorted(self.providers.items())))
         say(f"  {'TOTAL':16s}            prompt={tot_p:8d}  completion={tot_c:8d}  cost=${tot_cost:.4f}")
 
 USAGE = UsageTracker()

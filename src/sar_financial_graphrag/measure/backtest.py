@@ -19,7 +19,7 @@ from ..agents.loop import run_agent
 from ..agents.shuffle import RoleShuffle
 from ..checkpoint import checkpoint, write_json
 from ..graph.flat import largest_component_fraction, point_in_time_view
-from ..runtime import USAGE, Stage, log_only, say, warn
+from ..runtime import USAGE, Stage, StopRun, log_only, say, warn
 from ..state import STATE
 from ..utils import as_date
 from .evaluation import accuracy_counts, evaluate, independence_note, majority_baseline, paired_delta_ci, print_evaluation, verdict
@@ -111,18 +111,25 @@ def predict():
     items = list(STATE.current_cases.items())
     n_firms = len({cc.get("ticker", k) for k, cc in items})
     shuffle = RoleShuffle() if cfg.RUN_SHUFFLED_ROLES else None   # one draw for the whole run
+    if cfg.AGENT_PROVIDER is None:
+        raise StopRun(f"no provider is pinned for {cfg.AGENT_MODEL}: OpenRouter would spread the calls over providers whose prices differ up to "
+                      "7x. Set AGENT_PROVIDER_ONLY in .env, for example AGENT_PROVIDER_ONLY=deepinfra/turbo")
+    say(f"[agents] {cfg.AGENT_MODEL}, only on {', '.join(cfg.AGENT_PROVIDER['only'])}; stops at ${cfg.MEASURE_MAX_USD:.2f} (MEASURE_MAX_USD)")
     with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(arm_names())} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
         with futures.ThreadPoolExecutor(max_workers=cfg.MAX_PREDICT_WORKERS) as ex:
             futs = {ex.submit(predict_one_ticker, it, shuffle): it[0] for it in items}
             try:
                 for f in futures.as_completed(futs):
                     st.step(f"{f.result()} | ${USAGE.cost():.2f} so far")
+                    if 0 < cfg.MEASURE_MAX_USD <= USAGE.cost():
+                        raise StopRun(f"measure has cost ${USAGE.cost():.2f}, the limit MEASURE_MAX_USD. Run it again to go on from here")
             except BaseException:   # keep what has been paid for, and stop paying for the rest
                 ex.shutdown(wait=False, cancel_futures=True)
                 with STATE.rows_lock:
                     path = write_json("results_partial.json", {"rows": list(STATE.rows), "usage": USAGE.as_dict()})
                 warn(f"prediction stopped early; {len(STATE.rows)} finished target(s) saved to {path}. "
                      "Run measure again to go on: answers already paid for are not asked again")
+                USAGE.summary()
                 raise
     STATE.rows.sort(key=lambda r: r["target_id"])   # threads finish in any order
     rows = STATE.rows

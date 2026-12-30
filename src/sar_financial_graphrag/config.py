@@ -48,8 +48,10 @@ CHAT_PROVIDER = {"only": [p.strip() for p in _env("CHAT_PROVIDER_ONLY", "groq").
 # larger cutoff-safe model here. PREDICTION_MODEL_CUTOFF below must not be earlier than ITS training cutoff.
 AGENT_MODEL = _env("AGENT_MODEL", CHAT_MODEL)
 _agent_only = [p.strip() for p in _env("AGENT_PROVIDER_ONLY", "").split(",") if p.strip()]
-AGENT_PROVIDER = ({"only": _agent_only, "allow_fallbacks": CHAT_PROVIDER["allow_fallbacks"]} if _agent_only
+# strict: a call that no pinned provider can take fails and is retried, it never goes to a dearer one
+AGENT_PROVIDER = ({"only": _agent_only, "allow_fallbacks": False} if _agent_only
                   else (CHAT_PROVIDER if AGENT_MODEL == CHAT_MODEL else None))
+MEASURE_MAX_USD = float(_env("MEASURE_MAX_USD", "10"))   # measure stops here; its answers are kept, so a restart goes on. 0 = no limit
 OPENROUTER_REFERER = _env("OPENROUTER_REFERER", "https://example.org/sar-concept-test")
 OPENROUTER_TITLE = _env("OPENROUTER_TITLE", "SAR H1 concept test")
 

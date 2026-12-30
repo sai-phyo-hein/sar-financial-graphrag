@@ -102,7 +102,7 @@ def chat_model(model, system_prompt, user_message, category, max_tokens=1024, te
     if provider:
         payload["provider"] = provider
     data = openrouter_post("/chat/completions", payload)
-    USAGE.record(category, data.get("usage", {}) or {})
+    USAGE.record(category, data.get("usage", {}) or {}, provider=data.get("provider"))
     choice = data["choices"][0]
     return (choice.get("message") or {}).get("content") or "", choice.get("finish_reason")
 
@@ -136,8 +136,11 @@ def preflight():
     chat = {"messages": [{"role": "user", "content": "Reply with OK."}], "max_tokens": 16}
     for model, provider in dict.fromkeys([(cfg.CHAT_MODEL, repr(cfg.CHAT_PROVIDER)), (cfg.AGENT_MODEL, repr(cfg.AGENT_PROVIDER))]):
         p = cfg.CHAT_PROVIDER if (model, provider) == (cfg.CHAT_MODEL, repr(cfg.CHAT_PROVIDER)) else cfg.AGENT_PROVIDER
-        openrouter_post("/chat/completions", {"model": model, **chat, **({"provider": p} if p else {})})
-        say(f"[check] {model}: OK")
+        r = openrouter_post("/chat/completions", {"model": model, **chat, "usage": {"include": True}, **({"provider": p} if p else {})})
+        u = r.get("usage") or {}
+        n = (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0)
+        price = f", about ${1e6 * u['cost'] / n:.2f} per million tokens" if n and u.get("cost") else ""
+        say(f"[check] {model}: OK, served by {r.get('provider') or 'an unnamed provider'}{price}")
     openrouter_post("/embeddings", {"model": cfg.EMBED_MODEL, "input": ["ok"]})
     say(f"[check] {cfg.EMBED_MODEL}: OK")
 

@@ -327,7 +327,8 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
 - **Cost of `measure` (December 2026).** The first run over the 300 targets was stopped after about 25 because of its cost, not its results,
   and is not used. Without `AGENT_PROVIDER_ONLY`, OpenRouter may send each call to a different provider, and prices for one model differ
   up to seven times. Pin one provider, so that all arms also run on the same version of the model. Every answer of the agents is now
-  kept in `CACHE_DIR`, so a stopped `measure` goes on where it was. Prompts, tools and scoring are unchanged.
+  kept in `CACHE_DIR`, so a stopped `measure` goes on where it was. Prompts and tools are unchanged. `measure` refuses to start without a
+  pinned provider, never falls back to another one, prints who served the first call and at what price, and stops at `MEASURE_MAX_USD` (10).
 - **Grounding check (December 2026, before the run that counts).** In the stopped run the text arm lost 7 of 26 decisions to this check, mostly
   for changes that it had worked out correctly from two figures it was shown. The graph and profile arms are shown such changes ready-made.
   A change now also counts if the agent's own notes work it out from two figures of the evidence, and "9 months" or "September 30" is not a figure.
