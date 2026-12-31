@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import random
 import re
 import time
 
@@ -33,13 +34,44 @@ def _require_key():
     if not cfg.OPENROUTER_API_KEY:
         raise StopRun("OPENROUTER_API_KEY is not set (put it in .env or the environment)")
 
+def _limited_by(r):
+    """Who refused with a 429 and why, for the log: the provider, or OpenRouter itself."""
+    try:
+        err = r.json().get("error") or {}
+        meta = err.get("metadata") or {}
+        said = " | ".join(str(x) for x in (meta.get("provider_name"), meta.get("limit_source"), meta.get("raw") or err.get("message")) if x)
+    except (ValueError, AttributeError):
+        said = getattr(r, "text", "")
+    return " ".join(said.split())[:160] or "no reason given"
+
+
+def _refused_for_now(r):
+    """A 429, also one that OpenRouter reports inside a 200."""
+    if r.status_code != 200:
+        return r.status_code == 429
+    try:
+        d = r.json()
+        return not (d.get("choices") or d.get("data")) and str((d.get("error") or {}).get("code")) == "429"
+    except (ValueError, AttributeError):
+        return False
+
+
+def _retry_after(r):
+    try:
+        return max(0.0, float(r.headers.get("Retry-After") or 0))
+    except (ValueError, TypeError, AttributeError):
+        return 0.0
+
+
 def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, timeout=180):
     """POST to /chat/completions or /embeddings.
 
-    * 429, 5xx and network errors are TRANSIENT: retried with exponential backoff.
+    * 5xx and network errors are TRANSIENT: retried with exponential backoff.
+    * 429 is waited out for up to RATE_LIMIT_PATIENCE_SECS and does not use up those retries. The waits are spread at
+      random, so that workers refused together do not all come back together.
     * 401, 402, 403 and 404 stop the whole run (StopRun): no later call can succeed either.
     * Any other 4xx is PERMANENT: raised immediately as OpenRouterBadRequest.
-    After about two minutes of retries raises OpenRouterUnavailable.
+    After about two minutes of other retries, or that patience, raises OpenRouterUnavailable.
     """
     _require_key()
     headers = {
@@ -48,8 +80,8 @@ def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, time
         "HTTP-Referer": cfg.OPENROUTER_REFERER,
         "X-Title": cfg.OPENROUTER_TITLE,
     }
-    last_err = None
-    for attempt in range(max_retries):
+    last_err, attempt, limited, waited = None, 0, 0, 0.0
+    while attempt < max_retries:
         try:
             with API_LOCK:
                 API["calls"] += 1
@@ -59,11 +91,16 @@ def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, time
             finally:
                 with API_LOCK:
                     API["inflight"] -= 1
-            if r.status_code == 429:
-                wait = min(max_wait, base_wait ** attempt)
-                warn(f"[openrouter] rate-limited (429) on {path}; waiting {wait}s (attempt {attempt + 1}/{max_retries})")
+            if _refused_for_now(r):
+                last_err = RuntimeError(f"429 rate limited: {_limited_by(r)}")
+                if waited >= cfg.RATE_LIMIT_PATIENCE_SECS:
+                    raise OpenRouterUnavailable(f"OpenRouter {path} refused for {waited / 60:.0f} minutes: {last_err}")
+                wait = max(_retry_after(r), min(max_wait, base_wait ** min(limited, 10)) * random.uniform(0.5, 1.0))
+                wait = min(wait, max(1.0, cfg.RATE_LIMIT_PATIENCE_SECS - waited))
+                limited += 1
+                warn(f"[openrouter] rate-limited (429) on {path}: {_limited_by(r)}; waiting {wait:.0f}s (refused {limited}x, waited {waited:.0f}s so far)")
                 time.sleep(wait)
-                last_err = RuntimeError("429 rate limited")
+                waited += wait
                 continue
             if r.status_code in (401, 403, 404) and re.match(r"\s*<(?:!doctype|html)", r.text, re.I):
                 # a web page, not an answer of the API: its bot protection ("Just a moment..."), which passes
@@ -81,13 +118,14 @@ def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, time
             if not (data.get("choices") or data.get("data")):   # OpenRouter reports provider failures inside a 200
                 raise RuntimeError(f"no result in the response: {str(data.get('error') or data)[:200]}")
             return data
-        except OpenRouterBadRequest:
+        except (OpenRouterBadRequest, OpenRouterUnavailable):
             raise
         except Exception as e:
             last_err = e
             wait = min(max_wait, base_wait ** attempt)
             warn(f"[openrouter] {path} attempt {attempt+1}/{max_retries} failed ({str(e)[:120]}); waiting {wait}s")
             time.sleep(wait)
+            attempt += 1
     raise OpenRouterUnavailable(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
 
 def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None, thinking=None):

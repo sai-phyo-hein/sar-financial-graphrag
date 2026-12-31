@@ -322,6 +322,8 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *`get_chunks`* shows a passage once. It was repeated for every case that holds the filing, which could fill the whole answer.
   - *A plain rise* in borrowings, loans or deposits is a result, not a financing decision.
   - `MAX_TEXT_WORKERS` (4) sets how many calls run at once within one filing, for each of the `MAX_POPULATE_WORKERS` firms.
+  - *Rate limits:* a call refused with 429 is asked again for up to `RATE_LIMIT_PATIENCE_SECS` (1800) before the run stops, and the log says who
+    refused it. `MAX_PREDICT_WORKERS` sets how many targets are forecast at once; it changes neither the prompts nor the price.
 - **Action types after the full build (December 2026, before any confirmatory run).** 47% of the 4,759 different actions of the 75-firm build
   were `OTHER_ACTION`. Only the extracted quotes were looked at, no outcomes and no forecasts:
   - *Said outright:* "agreement to sell", "purchased the remaining 25% interest in" or "closed the sale of" decide the type before the keywords do.
