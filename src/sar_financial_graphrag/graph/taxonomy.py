@@ -40,6 +40,51 @@ _SAID_OUTRIGHT = [(k, re.compile(v, re.I)) for k, v in (
                     r"|\b(?:completed|closed) (?:the|its|our) (?:previously announced )?(?:acquisition|merger|purchase) of\b"
                     r"|\bcompleted (?:[\w'\u2019]+ ){1,3}business combination\b"),
 )]
+# Types without a keyword above. The extraction prompt does not list them, so its saved answers stay valid.
+NEW_TYPES = ("REORGANIZATION", "LICENSE_OR_SUPPLY", "LEASE", "WORKFORCE_EXPANSION")
+# Tried last, on verb, object and quote, for a decision that nothing above recognised. The order matters: the first match counts.
+_FINER = [(k, re.compile(v, re.I)) for k, v in (
+    ("LITIGATION", r"\b(?:derivative action|class action|filed (?:a )?(?:suit|complaint|claim)\b|(?:resolve|settle)d? (?:an? |the )?(?:investigation|dispute))"),
+    ("BUYBACK", r"\bASR\b|accelerated share|\bpurchased (?:a total of )?[\d.,]+ (?:thousand |million )?shares\b|\breturn of capital to shareholders|capital return program|\bredeemed\b.{0,40}\b(?:common stock|partnership units)\b"),
+    ("DIVIDEND_CHANGE", r"\b(?:adopt|approv|initiat|declar)\w* (?:[\w'\u2019-]+ ){0,6}(?:dividend policy|special (?:cash )?dividend)|\bsuspension of (?:\w+ )?dividends"),
+    ("FINANCING", r"\b(?:revolver|bridge facilit|capped call|indenture|promissory note|royalty (?:purchase|transaction)|subordinated (?:debt|debentures|notes)|debt (?:agreement|financing)"
+                  r"|indebtedness|lenders['\u2019]? commitments|loan modification|credit and guaranty|registration rights|equity financing|equity distribution|securities purchase agreement|financing agreement|balance sheet repositioning|warrants?\b)"
+                  r"|\bmaturity date\b|\b(?:issued|repay|repaid|purchased|completed the issuance of|replaced)\b.{0,60}\b(?:notes?|debt|advances|debentures)\b"
+                  r"|\bissued?\b.{0,50}\bshares\b|\b(?:issued|sold)\b.{0,60}\bcommon stock\b|\btender offer\b.{0,80}\bnotes\b|\bamended and restated the (?:\w+ )?facility\b|\bstock offering\b|\binvestor agreement\b|\bclosed the \w+ investment\b"),
+    ("DIVESTITURE", r"\bdisposition of\b(?!.{0,20}(?:loans|securities))|\bsales? of\b.{0,60}\b(?:real estate|land|building|corporation|ltd|subsidiary)\b.{0,40}\bcompleted\b|\bsell\b.{0,60}\bbuilding\b"
+                    r"|\bsale agreement\b(?<!purchase and sale agreement)|\bceased to have a controlling interest|\bspin[- ]?(?:off|co)\b|\bseparate the\b.{0,60}\bsegment\b|\btransferred the operations\b|\bexit(?:ed|ing)? of (?-i:[A-Z])"),
+    ("ACQUISITION", r"\basset purchase agreement\b|\bpurchase and sale agreement\b|\bpurchased from\b.{0,60}\b(?:assets|business|stores)\b|\bmerger agreement\b|\bpurchased the (?-i:[A-Z]).{0,40}\bportfolio\b"),
+    ("MARKET_EXIT", r"\b(?:suspend|ceas|clos|exit|wind)\w*\b.{0,30}\b(?:operations|doing business|business)\b.{0,30}\b(?:in|with)\b|\b(?:cessation of|completed residual origination)\b"
+                    r"|\bwind\w*[- ]down\b.{0,60}\b(?:business|manufacturing|operations|platform)\b|\bshifting away from\b|\beliminating (?:these |certain )?services\b"),
+    ("REGULATORY_FILING", r"\b(?:FDA|EMA|CHMP|MHLW|ANVISA|Ministry of Health|European Medicines Agency|Food and Drug|Type II variation|J-code|label (?:application|extension)|clearance)\b"
+                          r"|\bapplication\b.{0,50}\b(?:approved|submitted)\b|\b(?:submitted|filed)\b.{0,40}\bapplication\b"),
+    ("R_AND_D", r"\bphase [123]|\b(?:pilot|pediatric|open label|first-in-human|efficacy|safety|preclinical) (?:\w+ )?stud(?:y|ies)\b|\bIND application|\bpatient enrollment\b"
+                r"|\benrollment in\b.{0,30}\bstud|\binterim (?:data|results)\b|\bdrug candidates?\b|\bpatents?\b|\bresearch agreement\b|\bdose (?:escalation|expansion)\b|\bcompleted enrollment\b|\bwind down studies\b|\banti-tumor"),
+    ("LICENSE_OR_SUPPLY", r"\b(?:licen[sc]e|supply|supplier|subcontracting|reseller|distribution|manufacturing services|sourcing|offtake)\b.{0,30}\b(?:agreements?|arrangements?|contracts?)\b"
+                          r"|\bagreements? with (?:certain )?suppliers\b|\bcontract manufacturers?\b(?!ing)"),
+    ("LEASE", r"\b(?:signed|entered|executed|extended|amended)\b.{0,60}\bleases?\b"),
+    ("CONTRACT_WIN", r"\bwon (?:a|an|the)\b.{0,30}\b(?:project|contract|award)\b|\b(?:entered|executed|signed|extended|renewed)\b.{0,40}\b(?:contract(?: extension)?|agreement) with (?:the |a )?(?-i:[A-Z])(?!.{0,60}(?:Bank|Financial Institutions))|\bcontract extension\b"),
+    ("CAPACITY_EXPANSION", r"\b(?:expand|establish|upgrad|built)\w*\b.{0,60}\b(?:manufacturing|production|plants?|facilit(?:y|ies))\b|\bincreased store investments\b"
+                           r"|\bexpansion\b.{0,80}\bfacilit(?:y|ies)\b.{0,30}\bcompleted\b|\bdeveloping\b.{0,60}\bdata center\b"),
+    ("REORGANIZATION", r"\bintegrated into\b.{0,60}\b(?:segments?|business)\b|\b(?:transformation|optimi[sz]ation|realignment|turnaround|simplification) (?:program|plan|initiative|actions)"
+                       r"|\boptimi[sz]e\b.{0,60}\b(?:network|operations|footprint)\b|\borgani[sz]ational changes\b|\b(?:reallocat|align)\w* resources\b|\brelocat(?:e|ed|ing)\b|\breorgani[sz]ed\b|\bshift(?:ed|ing)?\b.{0,30}\bproduction\b|\bstreamlin\w* (?:our|the company)"
+                       r"|\btransition\w*\b.{0,60}\b(?:third-party|stores|website|functions|operations|manufacturing)\b|\bconverted\b.{0,40}\bstores\b|\bstrategic plan\b|\bnew operating (?:model|structure)\b"),
+    ("COST_PROGRAM", r"\breduc\w*\b.{0,40}\bworkforce\b|\breduction[- ]in[- ]force\b|\bfactory consolidation\b|\blowered\b.{0,40}\bexpenses?\b|\bfacility consolidation\b"),
+    ("MARKET_ENTRY", r"\b(?:new|increased|additional|expansion of|return to)\b.{0,30}\b(?:service|routes?)\b|\bnew cities\b|\breturn to (?-i:[A-Z])"
+                     r"|\bexpanded\b.{0,60}\b(?:presence|across (?-i:[A-Z])|additional (?:\w+ )?(?:states|countries|markets))|\bapproved to offer\b.{0,60}\bstates\b|\btarget client size\b|\bexpanded our end markets\b|\bestablished\b.{0,20}\bcommercial presence\b"),
+    ("PRODUCT_LAUNCH", r"\b(?:began|begun|begin|started|initial|first)\b.{0,25}\b(?:commerciali[sz]ing|commerciali[sz]ation|shipments?|shipping|selling|commercial sales|accepting pre-orders)\b"
+                       r"|\bintroducing new\b|\broll\w* out\b|\bannounced\b.{0,40}\bnew (?:product|solution|platform|service|version|co-?branded|premium)"),
+    ("CAPEX_INVESTMENT", r"\bpurchased?\b.{0,40}\b(?:aircraft|airframes|land|building|vessels?|machinery|miners)\b|\bincreased purchases of property\b|\b(?:acquiring|invested in|developing)\b.{0,30}\b(?:land development|lots)\b"
+                         r"|\b(?:implement|invest)\w*\b.{0,40}\b(?:technology|software|ERP|digiti[sz]ation|automation|AI)\b"),
+    ("WORKFORCE_EXPANSION", r"\b(?:hired|expanded|added)\b.{0,40}\b(?:sales (?:force|team)|employees|headcount|bankers|advisors)\b|\bsales team was hired\b"),
+    ("PRICE_DECREASE", r"\beliminated\b.{0,60}\bfees\b|\bcompetitive pricing adjustments\b"),
+    ("PRICE_INCREASE", r"\bincrease[sd]?\b.{0,20}\blist prices?\b|\bimplemented\b.{0,30}\bmenu price"),
+    ("MARKETING_PUSH", r"\bnaming rights\b|\bsponsorship\b|\btraffic-driving\b|\bTV commercials\b"),
+)]
+# no decision of the company, whatever words follow: share counts in a charter, pay in stock, others' investments, amounts that rose
+_NOT_A_DECISION = re.compile(r"\bauthorized to issue\b|\bequity award|\bstock purchase plan\b|\bfirms like ours\b|\bour customers['\u2019]|\bOPEC|\bletters? of credit\b|\bonly FDA\b"
+                             r"|\blease portfolio\b|\bincrease in (?:the |facilit)|\bhave the option\b|\boption to\b", re.I)
+ACTION_TYPES = (*ACTION_TAXONOMY, *NEW_TYPES)
 # whole-word starts: "trial" is not in "industrial", "purchase of" not in "repurchase of"
 _ACTION_RX = {k: re.compile(rf"\b(?:{v})", re.I) for k, v in ACTION_TAXONOMY.items()}
 
@@ -62,4 +107,13 @@ def action_type(raw, predicate, obj_name):
     closed taxonomy (or OTHER_ACTION: the quote was read and matched none); anything else is classified from
     the text, so no invented type becomes a node."""
     k = re.sub(r"[^A-Z]+", "_", str(raw or "").upper()).strip("_")
-    return k if k in ACTION_TAXONOMY or k == "OTHER_ACTION" else classify_action(predicate, obj_name)
+    return k if k in ACTION_TYPES or k == "OTHER_ACTION" else classify_action(predicate, obj_name)
+
+
+def finer_type(predicate, obj_name, quote):
+    """The type of a decision that the taxonomy's keywords did not recognise, or None if its own quote does not say
+    what kind of decision it is. There is no "other" type: a precedent for "other" is a precedent for nothing."""
+    text = f"{predicate.replace('_', ' ')} {obj_name} | {quote or ''}"
+    if _NOT_A_DECISION.search(text):
+        return None
+    return next((k for k, rx in _FINER if rx.search(text)), None)

@@ -157,3 +157,17 @@ def test_five_long_precedent_cards_fit_in_every_graph_arm():
     results = [fact(f"us-gaap_{'LongResultName' * 6}{i}", 1.0, 2.0, "2025-09-30", role="result") for i in range(6)]
     card = case_card([*Q3_TARGET, *facts, *results], False, "h" * 400, outcome="yes", max_metrics=8, max_actions=4, question=q)
     assert 5 * len(card) < cfg.AGENT_RESULT_MAX_CHARS
+
+
+def test_situation_types_come_from_the_statements_before_t():
+    from sar_financial_graphrag.graph.situation import situation_types
+    facts = [*Q3_TARGET, fact("us-gaap_NetIncomeLoss", -5.0, 2.0, "2025-06-30")]
+    for end, assets, equity, cash in (("2024-09-30", 100.0, 60.0, 9.0), ("2025-06-30", 100.0, 40.0, 12.0)):
+        facts += [fact("us-gaap_Assets", assets, None, end), fact("us-gaap_StockholdersEquity", equity, None, end),
+                  fact("us-gaap_CashAndCashEquivalentsAtCarryingValue", cash, None, end)]
+    case = {"triples": facts, "result_form": "10-Q"}
+    want = {"GROWTH": "BELOW_BAR", "REVENUE": "GROWING", "PROFIT": "LOSS", "EARNINGS": "FALLING", "CASH": "BUILDING", "LEVERAGE": "RISING"}
+    assert situation_types(case) == want
+    later = fact("us-gaap_NetIncomeLoss", 50.0, 2.0, "2025-09-30", role="result")
+    assert situation_types({**case, "triples": [*facts, later]}) == want
+    assert situation_types({"triples": [], "result_form": "10-Q"}) == {}

@@ -11,7 +11,7 @@ from collections import Counter
 
 from .. import config as cfg
 from ..cache import cache_get, cache_set
-from ..graph.taxonomy import _ACTION_RX, ACTION_TAXONOMY, classify_action
+from ..graph.taxonomy import _ACTION_RX, ACTION_TAXONOMY, classify_action, finer_type
 from ..llm import or_chat
 from ..runtime import log_only, parallel_map
 from ..sec.filings import format_company_metadata
@@ -178,7 +178,7 @@ def checked(triple, chunk_text, filing_year=None, company=""):
     """The support test for one record (proposal, "Hallucination Control"): (the triple as the text supports it, None)
     or (None, why not). No model is asked. The quote must be in the chunk and must name the object, and what may
     happen is not a fact. An action needs a decision verb that the quote contains; its type must be recognisable in
-    the quote, else it is OTHER_ACTION. A record is kept as a situation fact if it fails only as an action, was done by someone else, or
+    the quote. A record is kept as a situation fact if it fails only as an action (also if its type can't be told), was done by someone else, or
     if its sentence explains a result, states a standing aim, or is dated two or more years before the filing
     (company history, repeated in every filing)."""
     p, name = triple["properties"], triple["object"]["name"]
@@ -221,6 +221,8 @@ def checked(triple, chunk_text, filing_year=None, company=""):
         if atype and (old or _EXPLAINS_OR_AIMS.search(quote) or _names_what_was_acquired(quote)
                       or _no_decision(quote, name, main, atype) or _done_by_another(quote, verb.split("_")[0], company)):
             atype = None
+        if atype == "OTHER_ACTION":             # a decision of no known kind is no precedent for anything: a situation fact
+            atype = finer_type(verb, name, quote)
     props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
     if atype:
         props["action_type"] = atype

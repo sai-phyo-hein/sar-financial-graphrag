@@ -139,7 +139,7 @@ def test_action_types_of_the_full_mda_trial():
     assert _role_and_type("ENTERED", "Third Amended & Restated Credit Agreement", "entered into a Third Amended & Restated Credit Agreement") == "FINANCING"
     assert _role_and_type("WIND_DOWN", "China operations", "wind-down of direct operations in China") == "MARKET_EXIT"
     assert _role_and_type("DECLARED", "cash dividend", "declared a quarterly cash dividend") == "situation"         # nothing changed
-    assert _role_and_type("COMPLETED", "loans", "completed the sale of residential loans to investors") == "OTHER_ACTION"
+    assert _role_and_type("COMPLETED", "loans", "completed the sale of residential loans to investors") == "situation"     # no known kind
     assert _role_and_type("ACQUIRED", "BDSI products", "products acquired from BDSI") == "situation"
     assert _role_and_type("ACQUIRED", "Belbuca", "we acquired from BDSI the rights to Belbuca") == "ACQUISITION"
 
@@ -159,6 +159,22 @@ def test_action_types_say_what_the_quote_says():
         ("SUBMITTED", "MAA", "we submitted a marketing authorization application, or MAA, to the EMA", "REGULATORY_FILING"),
         ("CLOSED", "communities", "we closed 47 communities", "CAPACITY_REDUCTION"),
         ("IMPLEMENTED", "opening offers", "we implemented price increases to each of our opening offers", "PRICE_INCREASE"),
+    ]:
+        assert _role_and_type(verb, name, quote) == want, quote
+
+
+def test_no_action_is_left_as_other():
+    """Quotes of the 75-firm build that no keyword recognised; what names no kind of decision is a situation fact."""
+    for verb, name, quote, want in [
+        ("INTEGRATED", "aftermarket business", "The aftermarket business was integrated into our Commercial Vehicle segment", "REORGANIZATION"),
+        ("INITIATED", "Phase 2 study", "We initiated a Phase 2 study of PTC518 for the treatment of HD", "R_AND_D"),
+        ("ANNOUNCED", "Cleveland service", "announced new service to Cleveland", "MARKET_ENTRY"),
+        ("ENTERED", "capped call transactions", "we entered into privately negotiated capped call transactions", "FINANCING"),
+        ("EXECUTED", "power supply agreements", "executed long-term power supply agreements totaling 285 megawatts", "LICENSE_OR_SUPPLY"),
+        ("SIGNED", "New York headquarters", "we signed a 10-year lease for a new corporate headquarters in New York", "LEASE"),
+        ("EXPANDED", "sales force", "expanded the size of our sales force", "WORKFORCE_EXPANSION"),
+        ("AGREED", "equityholders", "we also agreed to pay the former Mobius equityholders", "situation"),
+        ("ADOPTED", "policy limits", "the Company has adopted a policy limit of -10% for a 100 basis point change", "situation"),
     ]:
         assert _role_and_type(verb, name, quote) == want, quote
 

@@ -352,6 +352,13 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *`compare`* understands names such as `Revenues_YoY_change`, and lists the shared metrics when it finds nothing.
   - *Baselines without a model:* "always yes", and the trend rule: yes if the latest reported year-over-year growth is above the growth to beat.
   - Measuring a build again keeps the earlier `results.json`, `summary.json` and `feasibility_report.json` under their date. `summary.json` names the setup.
+- **Proper types (December 2026, after the second run; used by the path check and by the next build, by no result so far).** About a third of the
+  actions were `OTHER_ACTION`, which can be a precedent for nothing. Only quotes were read, no outcomes:
+  - *Actions:* a decision that the keywords miss is typed from its own quote (`finer_type`), with four new types: `REORGANIZATION`,
+    `LICENSE_OR_SUPPLY`, `LEASE`, `WORKFORCE_EXPANSION`. If the quote doesn't say what kind of decision it is, the record is a situation fact.
+    The first rules were written on 38 firms; on the other 37, about three quarters of the types they gave were right, and the rules were then corrected there too.
+  - *Situations* (`graph/situation.py`): six closed types computed from the statements (growth against the bar, revenue, profit, earnings, cash, leverage).
+  - The extraction prompt is unchanged, so a rebuild extracts nothing again.
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the
   last 24 were kept: the full build ran out of memory on an 11 GB machine at the fifth firm. Now only the two statements and the
   text are kept, `MAX_SEC_READERS` (2) filings are parsed at once, and what was read is stored in `concept_cache/filings/`, so a
