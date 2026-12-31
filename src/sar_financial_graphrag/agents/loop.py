@@ -70,6 +70,19 @@ AGENT_CONFIGS["shuffled_graph"] = {**AGENT_CONFIGS["sar_graph"], "shuffle_roles"
 
 
 # ---------- protocol parsing ----------------------------------------------------------------
+_DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-")
+_SPACES = dict.fromkeys(map(ord, "\u00a0\u2007\u2009\u200a\u202f"), " ")
+
+
+def plain(text):
+    """The model's answer in plain characters. Some models write "10-Q" and "12 %" with typographic hyphens and spaces, thousands as
+    "1 234", and the protocol words in bold: the same answer, which the parser and the grounding check would not recognise."""
+    text = re.sub(r"(?<=\d)[\u00a0\u2007\u2009\u200a\u202f](?=\d{3}(?!\d))", ",", text or "").translate(_DASHES).translate(_SPACES)
+    lines = [re.sub(r"\s*\|\s*", "|", ln.replace("**", "").replace("`", "").strip()) if re.match(r"[*`\s]*(?:CALL|NOTE|DECIDE)[*`\s]*\|", ln) else ln
+             for ln in text.splitlines()]
+    return "\n".join(lines)
+
+
 def parse_agent_line(text):
     """First CALL/NOTE/DECIDE line in the model's output (tolerant of surrounding prose)."""
     lines = [raw.strip() for raw in (text or "").splitlines()]
@@ -251,6 +264,14 @@ def yoy_in_text(evidence):
     return out
 
 
+_TALLY = re.compile(r"\byes[ =](\d+),? no[ =](\d+)\b")
+
+
+def _shares(evidence):
+    tallies = {(int(y), int(n)) for text in evidence for y, n in _TALLY.findall(text)}
+    return {100 * a / (y + n) for y, n in tallies if y + n for a in (y, n)}
+
+
 def _computed_percentages(reason, pool, evidence):
     """The percentages in ``reason`` that are arithmetic on shown figures: a year-over-year change of a
     statement line, or the change between two amounts the reason itself cites and the evidence contains."""
@@ -262,10 +283,15 @@ def _computed_percentages(reason, pool, evidence):
         v, half, scale = float(s), _half_unit(s), _SCALE.get(unit.lower(), 1.0)
         if v and any(abs(e / scale - v) <= half + 1e-9 if unit else e == v for e in pool):
             amounts.append((v * scale, half / v if unit else 0.0))
+    # the share of yes or no in a count that was shown ("yes 12, no 8": 60%), and a shown percentage rounded further
     changes = [(abs(a / b - 1) * 100, 100 * a / b * (ra + rb)) for a, ra in amounts for b, rb in amounts if a != b]
     changes += [(y, 0.0) for y in yoy_in_text(evidence)]
+    changes += [(share, 0.0) for share in _shares(evidence)]
+    n_worked = len(changes)
+    changes += [(float(p.replace(",", "")), 0.0) for text in evidence for p in _PCT_RE.findall(text)]       # 12.43% cited as 12.4%
     return {s for s in (p.replace(",", "") for p in _PCT_RE.findall(reason))
-            if any(abs(c - float(s)) <= _half_unit(s) + slack + 1e-9 for c, slack in changes)}
+            if len(s.replace(".", "").strip("0")) >= 2 and any(abs(c - float(s)) <= _half_unit(s) + slack + 1e-9 for c, slack in changes)
+            or any(abs(c - float(s)) <= _half_unit(s) + slack + 1e-9 for c, slack in changes[:n_worked])}
 
 
 def _is_shown(s, scale, pool):
@@ -443,7 +469,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         if pending_result is not None:
             user = (f"{notes_block}\n\nTool result:\n{pending_result}\n\nWrite ONE line starting with 'NOTE|' that records the "
                     "concrete numbers, YoY changes, tickers and outcomes in this result (several facts per line are fine).")
-            resp, _ = chat(sys_prompt, user, category=category, max_tokens=320)
+            resp = plain(chat(sys_prompt, user, category=category, max_tokens=320)[0])
             line = parse_agent_line(resp)
             text = line[len("NOTE|"):].strip() if line and line.startswith("NOTE|") else (resp or "").strip()[:320]
             if text and not near_duplicate(text, notes):
@@ -454,13 +480,14 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         prec_tickers = list(seen_precedents)
         force = n_calls >= max_calls or repeat_streak >= cfg.AGENT_MAX_REPEATS
         if force:
+            audit["forced"] = True
             user = (f"{notes_block}\n\nNo more calls. From the notes, emit DECIDE|<reason>|yes or DECIDE|<reason>|no, "
                     f"the reason citing {query_ticker}'s numbers and at least one precedent with its outcome"
                     + (" (DECIDE|<reason>|abstain only if the precedents conflict)." if prec_tickers else " (or DECIDE|<reason>|abstain if none exist)."))
         else:
             user = (f"{notes_block}\n\n(tool calls used: {n_calls}/{max_calls}; precedents in notes: "
                     f"{', '.join(prec_tickers) if prec_tickers else 'none'})\nNext single line -- CALL|tool|args, or DECIDE|<reason>|yes/no:")
-        resp, _ = chat(sys_prompt, user, category=category, max_tokens=480)      # the comparison is written out before the answer
+        resp = plain(chat(sys_prompt, user, category=category, max_tokens=480)[0])      # the comparison is written out before the answer
         line = parse_agent_line(resp)
 
         if line and line.startswith("DECIDE|"):
@@ -492,7 +519,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 # The rejected figures are NOT echoed back: this message is itself summarised into a
                 # note, and echoing them would launder a fabricated number into the notes.
                 bad = unsupported_figures(reason, evidence, notes)
-                audit["rejected"] = audit.get("rejected", 0) + 1
+                audit.setdefault("rejected", []).append(f"[{', '.join(bad) or 'no figure or precedent cited'}] {reason}")
                 pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
                                    "exactly as the tools showed them, or a percentage together with the two figures it comes from. ") if bad else "DECIDE rejected: ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "

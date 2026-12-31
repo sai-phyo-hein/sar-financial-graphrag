@@ -78,3 +78,15 @@ def test_trial_reports_behaviour_and_no_accuracy(world, monkeypatch, capsys):
     assert "actual=" not in said and "correct" not in json.dumps(rep) and "accuracy" not in json.dumps(rep)
     files = os.listdir(cfg.run_dir())
     assert any(f.startswith("trial_") for f in files) and "results.json" not in files
+
+
+def test_typographic_characters_do_not_fail_the_grounding_check():
+    from sar_financial_graphrag.agents.loop import parse_agent_line, plain, split_decision, unsupported_figures
+    seen = ["TGT 2025-06:1,234.5 YoY +12.0% change to beat -3.4%; outcomes: yes 12, no 8 (20 cases); margin 41.27%; growth 8.6%"]
+    line = parse_agent_line(plain("Thinking done.\n**DECIDE** | TGT\u2019s 10\u2011Q shows 1\u202f234.5, +12.0\u202f% against \u22123.4\u202f%; 60% yes | **yes**"))
+    verdict, reason = split_decision(line)
+    assert verdict == "yes" and unsupported_figures(reason, seen) == []
+    assert unsupported_figures("margin 41.3%", seen) == [] and unsupported_figures("40% resolved no", seen) == []
+    assert unsupported_figures("margin 42.3%", seen) == ["42.3"] and unsupported_figures("65% yes", seen) == ["65"]
+    assert unsupported_figures("growth of 9%", seen) == ["9"]             # one digit could be anything
+    assert plain("NOTE|a|b") == "NOTE|a|b" and plain("the 5 | 6 table") == "the 5 | 6 table"

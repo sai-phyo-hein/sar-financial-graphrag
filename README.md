@@ -380,6 +380,8 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Thinking models:* `AGENT_THINKING=low|medium|high` with room to think in every call (`AGENT_THINKING_TOKENS`), the same for every arm.
     `sar-graphrag measure --trial 40` tries `AGENT_MODEL` on 40 targets, the same ones for every model, and reports unanswered forecasts, empty
     answers, decisions sent back and cost over all arms together. It shows no accuracy: a model must not be chosen by which arm it helps.
+  - *Grounding check, after the first trial of a thinking model:* answers are read in plain characters (typographic hyphens and spaces, bold protocol
+    words); the share of yes or no in a shown count, and a shown percentage rounded further, count as grounded. The same rule holds for every arm.
   - *`DECIDE|<reason>|yes/no`:* the reason comes before the answer, in every arm. A difference between two shown percentages counts as grounded.
   - *Analogical arm:* a profile with blank factors is asked for once more (`PROFILE_VERSION` 5, so all profiles are written again).
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the

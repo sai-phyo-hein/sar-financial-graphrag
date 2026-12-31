@@ -82,7 +82,7 @@ def predict_one_ticker(item, shuffle=None):
             audit = {**audit, "grounded": None, "error": f"{type(e).__name__}: {str(e)[:200]}"}
         preds[agent] = {"decision": decision, "n_calls": ncalls, "notes": notes,
                         "leak_rejections": audit.get("leak_rejections", 0), "leaks": audit.get("leaks", []),
-                        "grounded": audit.get("grounded"), "error": audit.get("error"), "rejected": audit.get("rejected", 0)}
+                        "grounded": audit.get("grounded"), "error": audit.get("error"), "rejected": audit.get("rejected", []), "forced": audit.get("forced", False)}
     fullctx_dec = None
     if cfg.RUN_FULLCTX:
         try:
@@ -108,7 +108,7 @@ def predict_one_ticker(item, shuffle=None):
         "leak_rejections": {k: preds[k]["leak_rejections"] for k in preds},
         "leaks": {k: preds[k]["leaks"] for k in preds if preds[k]["leaks"]},
         "grounded": {k: preds[k]["grounded"] for k in preds},
-        "rejected_decisions": {k: preds[k]["rejected"] for k in preds},
+        "rejected_decisions": {k: preds[k]["rejected"] for k in preds}, "forced": {k: preds[k]["forced"] for k in preds},
         "errors": {k: preds[k]["error"] for k in preds if preds[k]["error"]},
         "notes": {k: preds[k]["notes"] for k in preds},
         "naive_correct": (mc == a) if mc else None,
@@ -142,21 +142,26 @@ def trial_report(rows, arms):
     """What a model is chosen by: does it answer, from the evidence, and at what price. All arms together, and no accuracy: a model
     must not be picked because one arm did better with it."""
     n = len(rows) * len(arms)
+    sent_back = [f"{r['ticker']}: {why[:600]}" for r in rows for a in arms for why in r["rejected_decisions"].get(a, [])]
     use = [v for k, v in USAGE.as_dict().items() if k.startswith("agent_")]
     calls, cost = sum(u["calls"] for u in use), sum(u["cost"] for u in use)
     rep = {
         "model": cfg.AGENT_MODEL, "thinking": cfg.AGENT_THINKING or "off", "provider": cfg.AGENT_PROVIDER, "targets": [r["target_id"] for r in rows],
         "forecasts": n, "unanswered": sum(r.get(a) is None for r in rows for a in arms),
         "unanswered_after_the_grounding_check": sum(r.get(a) is None and r["grounded"].get(a) is False for r in rows for a in arms),
-        "decisions_sent_back": sum(r["rejected_decisions"].get(a, 0) for r in rows for a in arms), "errors": sum(len(r["errors"]) for r in rows),
+        "decisions_sent_back": len(sent_back), "decided_only_at_the_limit": sum(r["forced"].get(a, False) for r in rows for a in arms),
+        "tool_calls_per_forecast": sum(r["calls"].get(a, 0) for r in rows for a in arms) / max(n, 1), "errors": sum(len(r["errors"]) for r in rows),
         "calls_paid_now": calls, "empty_answers": sum(u["empty"] for u in use), "output_tokens_per_call": sum(u["completion_tokens"] for u in use) / max(calls, 1),
         "thinking_tokens_per_call": sum(u["thinking_tokens"] for u in use) / max(calls, 1), "cost_now": cost,
-        "cost_of_all_targets": cost / max(len(rows), 1) * len(STATE.current_cases)}
+        "cost_of_all_targets": cost / max(len(rows), 1) * len(STATE.current_cases),
+        # to see whether the check is right to refuse them; without the arm, and without the true outcome
+        "sent_back": sent_back[:80], "refused_at_the_end": [r["notes"][a][-1][:600] for r in rows for a in arms if r.get(a) is None]}
     name = f"trial_{re.sub(r'[^A-Za-z0-9.-]+', '_', cfg.AGENT_MODEL)}_{rep['thinking']}.json"
     path = write_json(name, rep)
     say(f"\n[trial] {rep['model']}, thinking {rep['thinking']}: {len(rows)} targets x {len(arms)} arms\n"
         f"  unanswered           {rep['unanswered']}/{n} ({rep['unanswered'] / max(n, 1):.1%}), {rep['unanswered_after_the_grounding_check']} of them after the grounding check\n"
         f"  decisions sent back  {rep['decisions_sent_back']}\n"
+        f"  tool calls           {rep['tool_calls_per_forecast']:.1f} per forecast; {rep['decided_only_at_the_limit']} decided only when no call was left\n"
         f"  empty answers        {rep['empty_answers']} of {calls} calls\n"
         f"  output per call      {rep['output_tokens_per_call']:.0f} tokens, {rep['thinking_tokens_per_call']:.0f} of them thinking\n"
         f"  cost                 ${cost:.2f} now, about ${rep['cost_of_all_targets']:.2f} for all {len(STATE.current_cases)} targets\n"
