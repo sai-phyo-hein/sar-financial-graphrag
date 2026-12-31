@@ -23,6 +23,7 @@ Company -HAS_CASE->  Case {situation_date, result_known_date, outcome*}
 Case    -PRECEDES->  Case          same company, previous window
 Case    -REPORTS->   Metric        situation facts (value, period_end, yoy_pct, known_at)
 Case    -RESULTED_IN-> Metric      result facts (known_at = result filing)
+Case    -SHOWS->     SituationType closed types computed from the statements (growth against the bar, profit, cash ...)
 Case    -TOOK->      ActionType    closed taxonomy
 Case    -ACTS_ON->   Entity        the action's object
 Case    -CITES->     Entity        qualitative situation facts
@@ -64,15 +65,21 @@ The revised proposal has one hypothesis, H: SAR typing improves zero-shot foreca
 tested as `sar_graph` vs `simple_graph`. The other three arms are baselines, read as a ladder: plain text (floor) ->
 analogical (published baseline) -> untyped graph -> SAR graph. `summary.json` and the evaluation report each step.
 
-The plain-text and both graph arms get identical retrieval: the target's own situation plus the K most similar
-resolved cases, found by a meta-path query (Case–Metric–Case with the same YoY sign, Case–ActionType–Case, Case–Entity–Case,
-Case–Company–Sector–Company–Case, same-period comparability, embedding as a tiebreaker).
+Every arm starts from the target's own situation and K = 5 resolved cases, and finds those cases in its own way:
+
+- *Plain text:* the cases whose filing text is most similar to the target's (embedding similarity). No graph, no computed figures on the
+  precedents. This differs from the revised proposal, where the text arm gets the graph arms' cases as passages. `plaintext` against
+  `simple_graph` therefore compares two complete systems, retrieval included, and not the same cases in two forms.
+- *Both graph arms:* the same meta-path query (Case–SituationType–Case, Case–ActionType–Case, Case–Metric–Case with the same YoY sign,
+  Case–Entity–Case, Case–Company–Sector–Company–Case, same-period comparability, embedding as a tiebreaker). Each card names the nodes that link
+  it to the target, and the tool `paths` counts how the cases that share those nodes, at any company, resolved. H compares these two arms only,
+  and their output is the same apart from the tags.
 
 | arm | sees |
 | --- | --- |
 | `plaintext` | filing text chunks only (`get_chunks`, `precedent_chunks`; no graph tools) |
 | `analogical` | DeFine-style factor profiles (`profile`, `analogues`): no graph, no roles; its own retrieval by profile similarity |
-| `simple_graph` | graph tools, role-blind: no role labels, `ActionType` shown as `Entity`, schema relation names (`TOOK`, `ACTS_ON`, `RESULTED_IN`, `REPORTS`/`REPORTED`, `CITES`) shown as `RELATED_TO` |
+| `simple_graph` | graph tools, role-blind: no role labels, `ActionType` and `SituationType` shown as `Entity`, schema relation names (`SHOWS`, `TOOK`, `ACTS_ON`, `RESULTED_IN`, `REPORTS`/`REPORTED`, `CITES`) shown as `RELATED_TO` |
 | `sar_graph` | graph tools with `[SITUATION]` / `[ACTION]` / `[RESULT]` roles |
 | `shuffled_graph` (secondary control) | the `sar_graph` arm with situation and action assigned at random |
 
@@ -334,10 +341,9 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   A change now also counts if the agent's own notes work it out from two figures of the evidence, and "9 months" or "September 30" is not a figure.
   A wrong calculation is still rejected. The rule is the same for every arm; only the reasons for rejections were looked at, no outcomes.
 - **Second setup (December 2026, AFTER the results of the first full run were read).** The first run (`run20261230_170634`, setup 1) is the
-  pre-planned test: always yes 182, plaintext 140, analogical 168, untyped 184, SAR 193, shuffled 189 of 300; H +3.0 points, p = 0.15,
-  firm-clustered 0.14, not significant. A check of its setup then found the faults below. A run with them corrected is a follow-up test on
-  targets whose outcomes were known, not a replacement: report both. The corrections follow from the definition of the label and
-  from what the tools printed. Labels, targets, extracted facts, graph, precedent retrieval of the text and graph arms, and model are unchanged.
+  first trial of the full pipeline on the development firms. A check of its setup then found the faults below. Runs with setups 1 and 2 are
+  development runs, not results: the final test uses firms that no run has seen. The corrections follow from the definition of the label and from
+  what the tools printed. Labels, targets, extracted facts, graph, precedent retrieval of the text and graph arms, and model are unchanged.
   - *The question in numbers* (`agents/question.py`): no card or profile showed the change to beat (T-4 against T-8), only the latest change
     and the one before it. Every arm now gets the same line for the target, in the prompt, and for each precedent: the revenue line that is
     scored, the change to beat, and the changes reported since. For a bank without a total line it says that net interest (or interest) income is used.
@@ -359,6 +365,17 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
     The first rules were written on 38 firms; on the other 37, about three quarters of the types they gave were right, and the rules were then corrected there too.
   - *Situations* (`graph/situation.py`): six closed types computed from the statements (growth against the bar, revenue, profit, earnings, cash, leverage).
   - The extraction prompt is unchanged, so a rebuild extracts nothing again.
+- **Third setup (December 2026; no run so far).** `measure` refuses a build made before it: run `build` once more (the extraction is saved).
+  - *Situation types are nodes* (`Case -SHOWS-> SituationType`), so cases of different companies meet in a shared situation as they do in a shared
+    action. Retrieval weights, set by judgement and not tuned on any outcome: situation, action, metric direction and same period 0.20 each, sector 0.10,
+    entities and embedding 0.05 each.
+  - *`paths`*, seeded in every graph arm: shared situation -> shared action -> outcomes, with counts, the same without the action, and the closest cases.
+  - *Plain text* finds its cases by text similarity (see "Agent arms").
+  - *Actions:* a second reading of the leftover quotes of all 75 development firms, with a new type `CONTRACT_CHANGE`. Of 3,006 distinct actions, those
+    without a type went from 929 (31%) to 435 (14%); nearly all of these are not decisions (accounting, regulation, routine sales), and they are
+    stored as situation facts. The rules were read on the same firms, so expect a larger share on new ones.
+  - *`DECIDE|<reason>|yes/no`:* the reason comes before the answer, in every arm. A difference between two shown percentages counts as grounded.
+  - *Analogical arm:* a profile with blank factors is asked for once more (`PROFILE_VERSION` 5, so all profiles are written again).
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the
   last 24 were kept: the full build ran out of memory on an 11 GB machine at the fifth firm. Now only the two statements and the
   text are kept, `MAX_SEC_READERS` (2) filings are parsed at once, and what was read is stored in `concept_cache/filings/`, so a

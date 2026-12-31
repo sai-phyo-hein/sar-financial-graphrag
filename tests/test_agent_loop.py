@@ -32,7 +32,7 @@ def test_sar_agent_is_seeded_and_grounded(world):
     view = _setup(world)
     chat = ScriptedChat("DECIDE|yes|TGT YoY +12.0% like AAA +10.0% which resolved yes")
     d, notes, n = run_agent("sar_graph", view, "TGT", world["t1"], "test", chat=chat)
-    assert d == "yes" and n == 2
+    assert d == "yes" and n == 3
     assert "[SITUATION]" in chat.prompts[0][1] and "[ACTION]" in chat.prompts[0][1]
     assert "PRECEDENT AAA" in chat.prompts[1][1]
 

@@ -7,15 +7,16 @@ from .. import config as cfg
 DATA_DESC_PLAINTEXT = (
     "WHAT DATA IS AVAILABLE:\n"
     "- CHUNKS: raw text from 10-Q/10-K filings. Your first two results are ALREADY IN YOUR NOTES:\n"
-    "  {TICKER}'s own filing text (outcome hidden), and the most similar RESOLVED cases -- other\n"
+    "  {TICKER}'s own filing text (outcome hidden), and the RESOLVED cases with the most similar text -- other\n"
     "  companies and {TICKER}'s own earlier years -- each with its OUTCOME (yes/no).\n"
 )
 DATA_DESC_GRAPH = (
     "WHAT DATA IS AVAILABLE:\n"
-    "- A typed graph of filing facts. Your first two results are ALREADY IN YOUR NOTES: a card of\n"
+    "- A typed graph of filing facts. Your first three results are ALREADY IN YOUR NOTES: a card of\n"
     "  {TICKER}'s current situation (metrics with values and YoY changes; outcome hidden), and\n"
     "  cards of the most similar RESOLVED cases -- other companies and {TICKER}'s own earlier\n"
-    "  years -- each with its OUTCOME (yes/no).\n"
+    "  years -- each with its OUTCOME (yes/no) and the nodes that link it to {TICKER}; and PATHS:\n"
+    "  how often cases that share {TICKER}'s nodes, at any company, resolved yes or no.\n"
 )
 DATA_DESC_ANALOGICAL = (
     "WHAT DATA IS AVAILABLE:\n"
@@ -38,6 +39,7 @@ PROTOCOL_PLAINTEXT = (
 PROTOCOL_GRAPH = (
     "TOOLS (one CALL per line):\n"
     "  CALL|compare|metric=<metric name from the cards>        target vs each precedent on one metric\n"
+    "  CALL|paths|from=<shared node>;through=<shared node>   outcomes of all cases that have both\n"
     "  CALL|precedent_cases|k=<n>;sector=<substr>;include_own=<yes|no>   re-retrieve precedents\n"
     "  CALL|neighbors|entity=<name>;ticker=<t>;year=<y>       every fact on an entity\n"
     "  CALL|precedents|metric=<exact name>   CALL|precedent_metrics|contains=<substr>   CALL|path|from=<a>;to=<b>\n"
@@ -47,10 +49,13 @@ PROTOCOL_COMMON = (
     "changes, tickers and outcomes it contains>. Results are then discarded; NOTES are your memory.\n"
     "A note that repeats an earlier note is refused; an identical call is refused. Up to {maxcalls}\n"
     "calls in total. When ready:\n"
-    "  DECIDE|yes|<reason>   or   DECIDE|no|<reason>\n"
+    "  DECIDE|<reason>|yes   or   DECIDE|<reason>|no\n"
+    "The reason comes first and is worked out step by step: {TICKER}'s change to beat, its latest reported\n"
+    "change, whether that is above or below, and what the cases that looked like it did next. Then yes or\n"
+    "no, as it follows from the reason.\n"
     "The reason MUST cite (a) {TICKER}'s own numbers and (b) at least one precedent with its outcome.\n"
     "yes = {TICKER}'s year-over-year revenue change for {PERIOD} will EXCEED the change to beat\n"
-    "(drift-adjusted positive); no = it will not. DECIDE|abstain|<reason> only if\n"
+    "(drift-adjusted positive); no = it will not. DECIDE|<reason>|abstain only if\n"
     "the precedents genuinely conflict or none exist. Emit exactly ONE line per turn."
 )
 # Defines the tags and nothing else: advice on HOW to use them would be a second difference between the
@@ -79,7 +84,8 @@ def agent_system_prompt(kind, ticker=None, question=None, annual=False):
         "HOW TO WORK:\n"
         "  1. From the notes, state {TICKER}'s change to beat and the changes reported since.\n"
         "  2. For each precedent, note whether its trajectory looked like {TICKER}'s and how it resolved.\n"
-        "  3. Optionally CALL compare on the 1-2 decisive metrics (or fetch more text).\n"
+        + ("  3. Optionally CALL compare on the 1-2 decisive metrics.\n" if kind in ("simple", "sar") else
+           "  3. Optionally CALL a tool for what is still missing.\n") +
         "  4. DECIDE, weighing precedents by similarity; {TICKER}'s own earlier windows count.\n\n")
     proto = {"plaintext": PROTOCOL_PLAINTEXT, "analogical": PROTOCOL_ANALOGICAL}.get(kind, PROTOCOL_GRAPH)
     data_desc = {"plaintext": DATA_DESC_PLAINTEXT, "analogical": DATA_DESC_ANALOGICAL}.get(kind, DATA_DESC_GRAPH)

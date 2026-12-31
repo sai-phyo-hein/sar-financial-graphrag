@@ -15,6 +15,7 @@ Role labels are returned by the queries but dropped by the shared renderers when
 """
 from __future__ import annotations
 
+import re
 import threading
 
 from ..graph.ladybug_store import connect, get_meta, rows
@@ -153,7 +154,7 @@ def tool_scan_entities(lv, contains=None, sector=None, kind=None, limit=40, offs
         where.append("n.sector IS NOT NULL AND lower(n.sector) CONTAINS $sector")
     if kind:
         # the untyped arm sees ActionType as Entity, so it filters on that collapsed type too
-        where.append("(CASE WHEN $strip AND lower(n.kind) = 'actiontype' THEN 'entity' ELSE lower(n.kind) END) = $kind")
+        where.append("(CASE WHEN $strip AND lower(n.kind) IN ['actiontype', 'situationtype'] THEN 'entity' ELSE lower(n.kind) END) = $kind")
     res = lv.q(f"MATCH (n:FlatNode)-[f:FACT]-(:FlatNode) WHERE {' AND '.join(where)} "
                "RETURN n.name AS name, n.kind AS kind, n.sector AS sector, count(DISTINCT f.ticker) AS n_tk, "
                f"count(f) AS n_edges, sum(CASE WHEN {_PUBLIC} THEN 1 ELSE 0 END) AS n_out",
@@ -276,19 +277,56 @@ def case_chunks(conn, ticker, situation_date, query_vec, per_case):
                 {"tk": ticker, "sd": as_date(situation_date), "qv": [float(x) for x in query_vec], "k": int(per_case)})
 
 
+def text_precedents(conn, query_ticker, qd, k, query_vec, passages=4):
+    """The ``k`` resolved cases whose filing text is most similar to the target's own: [(similarity, case id)]. Nothing from
+    the graph is used. The target's ``passages`` best passages for ``query_vec`` are the query, and every case counts with
+    its best passage. The cases of one company share filings, so a passage counts once, for the oldest case that has it:
+    there it was new."""
+    dim = get_meta(conn, "chunk_dim")
+    if dim is None:
+        return []
+    dim, qd = int(dim), as_date(qd)
+    cosine = f"array_cosine_similarity(CAST(c.vec AS DOUBLE[{dim}]), CAST($qv AS DOUBLE[{dim}])) AS sim"
+    own = rows(conn, f"MATCH (c:Chunk) WHERE c.ticker = $tk AND c.filing_date = $qd RETURN c.vec AS vec, {cosine} ORDER BY sim DESC, c.id LIMIT $n",
+               {"tk": query_ticker, "qd": qd, "qv": [float(x) for x in query_vec], "n": int(passages)})
+    if not own:
+        return []
+    vecs = [[x / (sum(y * y for y in r["vec"]) ** 0.5 or 1.0) for x in r["vec"]] for r in own]
+    query = [sum(col) / len(vecs) for col in zip(*vecs)]
+    limit, best = 60 * k, {}
+    while True:
+        found = rows(conn, "MATCH (c:Chunk) WHERE c.result_known_date IS NOT NULL AND c.result_known_date <= $qd "
+                           f"RETURN c.id AS id, c.ticker AS ticker, c.filing_date AS fd, c.text AS text, {cosine} ORDER BY sim DESC, id LIMIT $n",
+                     {"qd": qd, "qv": query, "n": limit})
+        oldest = {}
+        for r in found:
+            key = (r["ticker"], r["text"])
+            if key not in oldest or r["fd"] < oldest[key]["fd"]:
+                oldest[key] = r
+        best = {}
+        for r in oldest.values():
+            cid = f"C:{r['ticker']}@{as_date(r['fd'])}"
+            best[cid] = max(best.get(cid, -1.0), r["sim"])
+        if len(best) >= k or len(found) < limit:
+            return sorted(((s, c) for c, s in best.items()), key=lambda x: (-x[0], x[1]))[:k]
+        limit *= 4
+
+
 # ---- meta-path precedent retrieval on the case tables ------------------------------------------
 def case_profiles(conn, qd, case_ids=None):
     """Meta-path features of every case visible at T-1 (situation_date <= T-1, known_at clamp):
-    REPORTS metrics with the sign of their latest YoY, TOOK action types, CITES entities."""
+    REPORTS metrics with the sign of their latest YoY, SHOWS situation types, TOOK action types, CITES entities."""
     from collections import defaultdict
     qd = as_date(qd)
     filt = "c.situation_date <= $qd" + (" AND c.id IN $ids" if case_ids is not None else "")
     params = {"qd": qd, "ids": list(case_ids or [])}
-    prof = {r["id"]: {"metrics": {}, "actions": set(), "cites": set(), "sector": r["sector"],
+    prof = {r["id"]: {"metrics": {}, "situations": set(), "actions": set(), "cites": set(), "sector": r["sector"],
                       "target_quarter": r["tq"], "result_form": r["rf"], "ticker": r["ticker"],
-                      "outcome_public": r["rk"] is not None and r["rk"] <= qd}
+                      "outcome_public": r["rk"] is not None and r["rk"] <= qd,
+                      "outcome": r["oc"] if r["rk"] is not None and r["rk"] <= qd else None, "date": r["sd"]}
             for r in rows(conn, f"MATCH (c:SarCase) WHERE {filt} RETURN c.id AS id, c.ticker AS ticker, c.sector AS sector, "
-                                "c.target_quarter AS tq, c.result_form AS rf, c.result_known_date AS rk", params)}
+                                "c.target_quarter AS tq, c.result_form AS rf, c.result_known_date AS rk, c.outcome AS oc, "
+                                "c.situation_date AS sd", params)}
     latest = defaultdict(dict)
     for r in rows(conn, f"MATCH (c:SarCase)-[r:REPORTS]->(m:Entity) WHERE {filt} AND (r.known_at IS NULL OR r.known_at <= $qd) "
                         "AND r.yoy_pct IS NOT NULL RETURN c.id AS cid, m.id AS mid, r.yoy_pct AS yoy, r.period_end AS pe "
@@ -299,7 +337,7 @@ def case_profiles(conn, qd, case_ids=None):
     for cid, m in latest.items():
         if cid in prof:
             prof[cid]["metrics"] = m
-    for rel, key in (("TOOK", "actions"), ("CITES", "cites")):
+    for rel, key in (("SHOWS", "situations"), ("TOOK", "actions"), ("CITES", "cites")):
         for r in rows(conn, f"MATCH (c:SarCase)-[:{rel}]->(x) WHERE {filt} RETURN c.id AS cid, x.id AS xid", params):
             if r["cid"] in prof:
                 prof[r["cid"]][key].add(r["xid"])
@@ -335,3 +373,61 @@ def metapath_precedents(conn, query_ticker, qd, target_cid, k=5, sector=None, in
             continue
         cands.append((cid, p, cos.get(cid)))
     return score_metapath(prof[target_cid], cands, k=k, weights=weights)
+
+
+# ---- paths: situation -> action -> result across companies ---------------------------------------
+def _tally(cases):
+    yes = sum(p["outcome"] == "yes" for p in cases.values())
+    return f"yes {yes}, no {len(cases) - yes}"
+
+
+def tool_paths(lv, strip_roles, start=None, through=None, shuffle=None, max_actions=8, examples=3):
+    """Paths in the case graph: a node the target shares (a situation type), through a second one (an action type), to
+    the outcomes of the resolved cases that have both, whatever the company. Both graph arms get the same lines; the
+    SAR arm also gets the role of each node."""
+    prof = case_profiles(lv.conn, lv.qd)
+    target = prof.get(f"C:{lv.query_ticker}@{lv.qd}")
+    if target is None:
+        return f"ERROR: no case for {lv.query_ticker} at {lv.qd}"
+    pool = {cid: p for cid, p in prof.items() if p["outcome"] in ("yes", "no")}
+    known = {x[2:]: x for p in prof.values() for x in p["situations"] | p["actions"]}
+    asked = {}
+    for arg, name in (("from", start), ("through", through)):
+        if name:
+            asked[arg] = known.get(re.sub(r"[^A-Z]+", "_", name.upper()).strip("_"))
+            if asked[arg] is None:
+                return f"ERROR: '{name}' is not a shared node. Shared nodes: {', '.join(sorted(known))}"
+
+    def has(p, x):
+        return x in p["situations"] or x in p["actions"]
+
+    def show(x):
+        role = "situation" if x.startswith("X:") else "action"
+        if shuffle is not None:
+            role = shuffle.role(lv.query_ticker, x[2:], role)
+        return x[2:] if strip_roles else f"[{role.upper()}] {x[2:]}"
+    result = "outcomes" if strip_roles else "[RESULT] outcomes"
+
+    def line(nodes, versus=""):
+        hits = {cid: p for cid, p in pool.items() if all(has(p, x) for x in nodes)}
+        if not hits:
+            return " -> ".join(map(show, nodes)) + f" -> {result}: no resolved case yet"
+        near = sorted(hits.items(), key=lambda kv: (-len(kv[1]["situations"] & target["situations"]) - len(kv[1]["actions"] & target["actions"]),
+                                                    -kv[1]["date"].toordinal(), kv[0]))
+        # different companies: the same one several times is one example
+        picked = list({p["ticker"]: p for _, p in reversed(near)}.values())[::-1][:examples]
+        return (" -> ".join(map(show, nodes)) + f" -> {result}: {_tally(hits)} ({len(hits)} cases, {len({p['ticker'] for p in hits.values()})} companies)"
+                + versus + " | closest: " + "; ".join(f"{p['ticker']} filed {p['date']} outcome={p['outcome']}" for p in picked))
+    states = sorted(target["situations"], key=lambda x: (not x.startswith("X:GROWTH"), x))
+    first = asked.get("from") or (states[0] if states else None)
+    lines = [f"PATHS through shared nodes to the outcomes of the resolved cases (public by {lv.qd}). yes = the revenue change beat its bar."]
+    if asked:
+        lines.append(line([x for x in (first, asked.get("through")) if x]))
+        return "\n".join(lines)
+    lines += [line([x]) for x in states]
+    if first:
+        acts = sorted(target["actions"], key=lambda a: (-sum(has(p, first) and has(p, a) for p in pool.values()), a))[:max_actions]
+        for a in acts:
+            rest = {cid: p for cid, p in pool.items() if has(p, first) and not has(p, a)}
+            lines.append(line([first, a], f"; without {a[2:]}: {_tally(rest)}"))
+    return "\n".join(lines)

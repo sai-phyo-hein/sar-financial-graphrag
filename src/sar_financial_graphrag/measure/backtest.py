@@ -29,8 +29,9 @@ from .evaluation import accuracy_counts, evaluate, independence_note, majority_b
 
 ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
 # 1: the first run over the study's 300 targets. 2: after its results were read, so a run with it is a follow-up test and is
-# reported together with the first one (README, "Second setup").
-SETUP = 2
+# not the same test. 3: the text arm searches text only, situations are typed nodes, the graph arms see links and paths, and the
+# reason comes before the answer (README, "Third setup"). For development on the first 75 firms.
+SETUP = 3
 CONTROL_ARM = "shuffled_graph"   # secondary: not part of H or of the ladder
 
 
@@ -136,6 +137,8 @@ def predict():
     if cfg.AGENT_PROVIDER is None:
         raise StopRun(f"no provider is pinned for {cfg.AGENT_MODEL}: OpenRouter would spread the calls over providers whose prices differ up to "
                       "7x. Set AGENT_PROVIDER_ONLY in .env, for example AGENT_PROVIDER_ONLY=deepinfra/turbo")
+    if not (STATE.case_graph or {}).get("typed_situations"):
+        raise StopRun("this build has no situation types in its graph: run `sar-graphrag build` once more (the extraction is saved)")
     say(f"[agents] {cfg.AGENT_MODEL}, only on {', '.join(cfg.AGENT_PROVIDER['only'])}; stops at ${cfg.MEASURE_MAX_USD:.2f} (MEASURE_MAX_USD)")
     with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(arm_names())} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
         with futures.ThreadPoolExecutor(max_workers=cfg.MAX_PREDICT_WORKERS) as ex:

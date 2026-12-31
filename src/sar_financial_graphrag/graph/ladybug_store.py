@@ -8,6 +8,7 @@ Three things are stored, all from the same run:
     (Company)-[:HAS_CASE]->(SarCase)
     (SarCase)-[:PRECEDES]->(SarCase)
     (SarCase)-[:REPORTS | :RESULTED_IN | :CITES | :ACTS_ON]->(Entity)
+    (SarCase)-[:SHOWS]->(SituationType)
     (SarCase)-[:TOOK]->(ActionType)
 
   (``Case`` is a reserved word in Cypher, so the case node table is ``SarCase``.)
@@ -37,6 +38,7 @@ NODE_TABLES = {
                 "situation_form STRING, embedding DOUBLE[]"),
     "Entity": "id STRING PRIMARY KEY, name STRING, kind STRING",
     "ActionType": "id STRING PRIMARY KEY, name STRING",
+    "SituationType": "id STRING PRIMARY KEY, name STRING",
     "FlatNode": "id STRING PRIMARY KEY, name STRING, kind STRING, sector STRING",
     "Chunk": ("id INT64 PRIMARY KEY, ticker STRING, filing_date DATE, chunk_id INT64, text STRING, "
               "result_known_date DATE, vec DOUBLE[]"),
@@ -50,6 +52,7 @@ REL_TABLES = {
     "PRECEDES": ("SarCase", "SarCase", "idx INT64, ticker STRING, gap_days INT64"),
     "REPORTS": ("SarCase", "Entity", _FACT_PROPS),
     "RESULTED_IN": ("SarCase", "Entity", _FACT_PROPS),
+    "SHOWS": ("SarCase", "SituationType", "idx INT64, ticker STRING"),
     "TOOK": ("SarCase", "ActionType", "idx INT64, ticker STRING, description STRING, target STRING, target_kind STRING, "
                                       "date STRING, original_predicate STRING"),
     "ACTS_ON": ("SarCase", "Entity", "idx INT64, ticker STRING, action_type STRING"),
@@ -58,8 +61,8 @@ REL_TABLES = {
                                      "reference_year STRING, period_end STRING, file_date DATE, result_known_date DATE, "
                                      "outcome STRING"),
 }
-CASE_RELS = ("IN_SECTOR", "HAS_CASE", "PRECEDES", "REPORTS", "RESULTED_IN", "TOOK", "ACTS_ON", "CITES")
-_KIND_TO_TABLE = {"Company": "Company", "Sector": "Sector", "Case": "SarCase", "ActionType": "ActionType"}
+CASE_RELS = ("IN_SECTOR", "HAS_CASE", "PRECEDES", "REPORTS", "RESULTED_IN", "SHOWS", "TOOK", "ACTS_ON", "CITES")
+_KIND_TO_TABLE = {"Company": "Company", "Sector": "Sector", "Case": "SarCase", "ActionType": "ActionType", "SituationType": "SituationType"}
 
 
 def _ladybug():
@@ -176,7 +179,7 @@ def _node_row(nid, d):
     t = table_of(d)
     if t == "Company":
         return t, {"id": nid, "name": d.get("name"), "sector": d.get("sector")}
-    if t in ("Sector", "ActionType"):
+    if t in ("Sector", "ActionType", "SituationType"):
         return t, {"id": nid, "name": d.get("name")}
     if t == "SarCase":
         tl = d.get("target_label")
@@ -285,8 +288,8 @@ def read_case_graph(db_path):
     """Rebuild the dict-form case graph (nodes / edges / adjacency) from LadybugDB."""
     _, conn = connect(db_path)
     g = {"nodes": {}, "edges": [], "adjacency": {}, "entity_vecs": {}, "kind": "case_graph"}
-    kind_of_table = {"Company": "Company", "Sector": "Sector", "SarCase": "Case", "ActionType": "ActionType"}
-    for t in ("Company", "Sector", "SarCase", "Entity", "ActionType"):
+    kind_of_table = {"Company": "Company", "Sector": "Sector", "SarCase": "Case", "ActionType": "ActionType", "SituationType": "SituationType"}
+    for t in ("Company", "Sector", "SarCase", "Entity", "ActionType", "SituationType"):
         for r in rows(conn, f"MATCH (n:{t}) RETURN n.*"):
             d = {k.split(".", 1)[1]: v for k, v in r.items()}
             nid = d.pop("id")

@@ -75,6 +75,8 @@ def build_quality_report():
                  if not any(t["properties"].get("role") == "action" for t in c["triples"])]
     actions = Counter(STATE.case_graph["nodes"][e["v"]]["name"] for e in STATE.case_graph["edges"] if e["predicate"] == "TOOK")
     n_act = sum(actions.values())
+    shows = [e for e in STATE.case_graph["edges"] if e["predicate"] == "SHOWS"]
+    states, with_state = Counter(STATE.case_graph["nodes"][e["v"]]["name"] for e in shows), {e["u"] for e in shows}
     tickers = {cc["ticker"] for cc in STATE.current_cases.values()}
     rep = {
         "n_cases": len(cases), "n_targets": len(targets),
@@ -85,6 +87,7 @@ def build_quality_report():
         "support_test": {**support, "rejection_rate": support["rejected"] / support["extracted"] if support["extracted"] else None},
         "numeric_silver_standard": {"right": right, "compared": compared, "precision": right / compared if compared else None},
         "actions": n_act, "other_action_share": actions["OTHER_ACTION"] / n_act if n_act else None,
+        "situation_types": dict(states.most_common()), "cases_without_situation_types": len(cases) - len(with_state),
         "action_types": dict(actions.most_common()), "cases_without_actions": no_action, "action_samples": action_samples(cases),
     }
     path = write_json("build_quality.json", rep)

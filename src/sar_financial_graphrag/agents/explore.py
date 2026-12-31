@@ -55,7 +55,7 @@ def suggest_names(view, name, n=5):
 # Relation types of the case schema. Their names give the role away (TOOK / ACTS_ON = action,
 # RESULTED_IN = result, REPORTS / CITES = situation), so the untyped arm sees them as RELATED_TO.
 # Predicates extracted from the filing text (EXPANDED_INTO, CUT_PRICES, ...) are content and stay.
-SCHEMA_RELATIONS = frozenset({"TOOK", "ACTS_ON", "RESULTED_IN", "REPORTS", "REPORTED", "CITES"})
+SCHEMA_RELATIONS = frozenset({"SHOWS", "TOOK", "ACTS_ON", "RESULTED_IN", "REPORTS", "REPORTED", "CITES"})
 UNTYPED_RELATION = "RELATED_TO"
 
 
@@ -65,8 +65,8 @@ def pred_label(pred, strip_roles):
 
 
 def kind_label(kind, strip_roles):
-    """Node type as an arm sees it: the untyped arm sees ActionType collapsed into Entity."""
-    return "Entity" if strip_roles and str(kind or "").lower() == "actiontype" else kind
+    """Node type as an arm sees it: the untyped arm sees SituationType and ActionType collapsed into Entity."""
+    return "Entity" if strip_roles and str(kind or "").lower() in ("actiontype", "situationtype") else kind
 
 
 def edge_line(view, e, strip_roles, other_nid=None):

@@ -52,7 +52,7 @@ def test_uncheckable_decision_at_the_cap_is_an_abstention(world):
 def test_precedent_header_does_not_tell_the_untyped_arm_about_actions(world):
     _setup(world)
     typed, untyped = (tool_precedent_cases("TGT", world["t1"], s) for s in (False, True))
-    assert "actions 1.00" in typed
+    assert "linked to the target by: [ACTION] MARKET_ENTRY" in typed and "linked to the target by: MARKET_ENTRY" in untyped
     assert "action" not in untyped.lower() and "situation" not in untyped.lower()
 
 

@@ -22,10 +22,11 @@ def untag(text):
     for line in text.splitlines():
         if re.fullmatch(r"\s*\[(SITUATION|ACTION|RESULT|OTHER)\]", line):
             continue
+        line = re.sub(r"\[(SITUATION|ACTION|RESULT)\] (?=[A-Zo])", "", line)          # beside a node's name, in links and paths
         line = line.replace("  [RESULT]  (", "  what followed (")
         line = re.sub(r" \| role=[\w-]+", "", line).replace(" role |", "")
         line = re.sub(r"\b(" + "|".join(SCHEMA_RELATIONS) + r")\b", UNTYPED_RELATION, line)
-        line = line.replace("| situation filed", "| filed").replace(" actions ", " other facts ") if "PRECEDENT" in line else line
+        line = line.replace("| situation filed", "| filed") if "PRECEDENT" in line else line
         out.append(re.sub(r"\bActionType\b", "Entity", line))
     return "\n".join(out)
 
@@ -34,7 +35,7 @@ def untag(text):
     ("situation", {}), ("precedent_cases", {}), ("compare", {"metric": "Revenues"}),
     ("neighbors", {"entity": "Revenues"}), ("neighbors", {"entity": "AAA"}), ("neighbors", {"entity": "TGT"}),
     ("precedents", {"metric": "Revenues"}), ("precedent_metrics", {}), ("scan_entities", {}),
-    ("path", {"from": "AAA", "to": "BBB"})])
+    ("path", {"from": "AAA", "to": "BBB"}), ("paths", {}), ("paths", {"through": "PRICE_DECREASE"})])
 def test_tool_output_is_the_same_apart_from_the_tags(world, name, kv):
     STATE.case_graph = build_case_graph(STATE.case_store, STATE.registries)
     STATE.unified_graph = project_flat(STATE.case_graph)

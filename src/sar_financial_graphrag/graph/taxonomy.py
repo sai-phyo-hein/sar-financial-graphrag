@@ -41,7 +41,7 @@ _SAID_OUTRIGHT = [(k, re.compile(v, re.I)) for k, v in (
                     r"|\bcompleted (?:[\w'\u2019]+ ){1,3}business combination\b"),
 )]
 # Types without a keyword above. The extraction prompt does not list them, so its saved answers stay valid.
-NEW_TYPES = ("REORGANIZATION", "LICENSE_OR_SUPPLY", "LEASE", "WORKFORCE_EXPANSION")
+NEW_TYPES = ("REORGANIZATION", "LICENSE_OR_SUPPLY", "LEASE", "WORKFORCE_EXPANSION", "CONTRACT_CHANGE")
 # Tried last, on verb, object and quote, for a decision that nothing above recognised. The order matters: the first match counts.
 _FINER = [(k, re.compile(v, re.I)) for k, v in (
     ("LITIGATION", r"\b(?:derivative action|class action|filed (?:a )?(?:suit|complaint|claim)\b|(?:resolve|settle)d? (?:an? |the )?(?:investigation|dispute))"),
@@ -80,10 +80,28 @@ _FINER = [(k, re.compile(v, re.I)) for k, v in (
     ("PRICE_DECREASE", r"\beliminated\b.{0,60}\bfees\b|\bcompetitive pricing adjustments\b"),
     ("PRICE_INCREASE", r"\bincrease[sd]?\b.{0,20}\blist prices?\b|\bimplemented\b.{0,30}\bmenu price"),
     ("MARKETING_PUSH", r"\bnaming rights\b|\bsponsorship\b|\btraffic-driving\b|\bTV commercials\b"),
+    # what was still left was read once more, grouped by what was decided, and joined to the type that says the same
+    ("BUYBACK", r"\bauthoriz\w*\b.{0,30}\$[\d.,]+ (?:million|billion)\b(?!.{0,60}\b(?:notes|debt|loan))|\b(?:P?PSU|NPP?SU|units)[-\w]*\b.{0,100}\bredeemed\b|\bpurchased shares of common stock\b"),
+    ("FINANCING", r"\bcompleted an offering\b|\b(?:lower|reduc)\w*\b.{0,30}\b(?:outstanding )?debt\b|\b(?:terminate|settled)\b.{0,20}\b(?:swaps?|derivatives?)\b|\bswap was terminated\b|\bloan was repaid\b|\bissued\b.{0,40}\bterms? loans\b|\bcompleted\b.{0,15}\bIPO\b"),
+    ("DIVESTITURE", r"\b(?:completed|closed) the sale of\b(?!.{0,40}\b(?:loans|securities|receivable))|\bdisposed of (?:a|an|our|the|its) \w+"),
+    ("ACQUISITION", r"\bpurchased (?-i:[A-Z][\w&.' ]{2,40}, (?:Inc|LLC|Ltd|Corp))"),
+    ("LICENSE_OR_SUPPLY", r"\blicensed from (?-i:[A-Z])|\blicensed (?:our|its) .{0,30}\bto\b"),
+    ("CAPACITY_EXPANSION", r"\bcompleted (?:the|our|its) expansion\b"),
+    ("MARKET_EXIT", r"\bexit of (?:the |our )?.{0,30}\bchannel\b"),
+    ("CAPACITY_REDUCTION", r"\bexit(?:ed|ing)?\b.{0,60}\bfacilit(?:y|ies)\b"),
+    ("CAPEX_INVESTMENT", r"\b(?:purchased|replaced)\b.{0,40}\b(?:miners?|Antminer|equipment|systems|fleet)\b|\b(?:implement(?:ed|ing)?|invest(?:ed|ing|ment in)?)\b.{0,60}\b(?:EHR|APIs?|e-commerce|digital)\b|\bdigital \w+ pilot\b"),
+    ("R_AND_D", r"\bannounced\b.{0,40}(?:\bdata\b|\bresults from\b)|\binitiated? (?:a |the )?(?:(?:[\w-]+,? ){1,4}stud(?:y|ies)|(?-i:[A-Z]{3,}-\d))|\bwind-down of stud|\bclosed to enrollment\b"),
+    ("REORGANIZATION", r"\brelocation\b|\bstrategic (?:review|alternatives)\b|\bcorporate conversion\b|\bpipeline prioriti[sz]ation"),
+    ("COST_PROGRAM", r"\bimplement\w*\b.{0,40}\bmitigat|\bto mitigate the impact of higher\b"),
+    ("MARKET_ENTRY", r"\bexpand(?:ed|ing)? (?:of )?.{0,40}\b(?:into|distribution|markets)\b|\bfirst platform company in\b|\bexpanded the availability of\b.{0,40}\bservice to\b|\bdiversify the markets\b|\bexpanded (?:our|its) global footprint\b"),
+    ("CONTRACT_CHANGE", r"\b(?:terminat|amend|extend|renew|renegotiat|restat)\w*\b.{0,60}\b(?:agreements?|contracts?|arrangements?|MSA|leases?)\b|\b(?:agreements?|contracts?|MSA)\b.{0,60}\b(?:terminated|amended|extended|renewed)\b"
+                        r"|\bentered into (?:the |an? )?(?:\w+ )?amendment\b"),
 )]
 # no decision of the company, whatever words follow: share counts in a charter, pay in stock, others' investments, amounts that rose
 _NOT_A_DECISION = re.compile(r"\bauthorized to issue\b|\bequity award|\bstock purchase plan\b|\bfirms like ours\b|\bour customers['\u2019]|\bOPEC|\bletters? of credit\b|\bonly FDA\b"
-                             r"|\blease portfolio\b|\bincrease in (?:the |facilit)|\bhave the option\b|\boption to\b", re.I)
+                             r"|\blease portfolio\b|\bincrease in (?:the |facilit)|\bhave the option\b|\boption to\b"
+                             r"|\bauthorized to write\b|\bissued under (?:our|its|the|[\w., ]{3,40}) equity|\bpotentially\b|\btrade agreements\b|\bindemnification agreements\b|\btransfer pricing\b"
+                             r"|\bpolicy limits?\b|\bimpairment test", re.I)
 ACTION_TYPES = (*ACTION_TAXONOMY, *NEW_TYPES)
 # whole-word starts: "trial" is not in "industrial", "purchase of" not in "repurchase of"
 _ACTION_RX = {k: re.compile(rf"\b(?:{v})", re.I) for k, v in ACTION_TAXONOMY.items()}

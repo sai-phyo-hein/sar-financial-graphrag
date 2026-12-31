@@ -4,7 +4,7 @@ Protocol, parsed from the model's text (no native tool calling):
 
 * ``CALL|tool|k=v;k=v``   -- run a tool; the raw result is shown ONCE and must be summarised
 * ``NOTE|...``            -- the summary; NOTES are the agent's only memory
-* ``DECIDE|yes|no|abstain|<reason>``
+* ``DECIDE|<reason>|yes|no|abstain`` -- the comparison first, then the answer that follows from it
 
 Four arms differ in tools and role visibility (sar vs untyped is the proposal's hypothesis H):
 
@@ -16,7 +16,10 @@ Four arms differ in tools and role visibility (sar vs untyped is the proposal's 
 Secondary control, not one of the four arms: shuffled_graph is sar_graph with situation and action
 assigned at random (``shuffle.py``).
 
-Every arm is seeded with (1) the target's own situation and (2) the same K precedent cases.
+Every arm is seeded with (1) the target's own situation and (2) K precedent cases: by similarity of the filing text
+(plaintext), of the factor profiles (analogical), or by links in the case graph (the graph arms, the same cases and
+links in both). The graph arms are also seeded with (3) the paths from the target's situation through its actions to
+the outcomes of other cases: that is what a graph has and a list of texts has not. All arms have the same call budget.
 """
 from __future__ import annotations
 
@@ -44,9 +47,9 @@ SEEDED = {
                                   "ticker": "{TICKER}", "current": "yes", "k": "4"}),
                   ("precedent_chunks", {"query": "revenue results, year-over-year change and outcome"})],
     "analogical": [("profile", {}), ("analogues", {})],
-    "simple_graph": [("situation", {}), ("precedent_cases", {})],
-    "sar_graph": [("situation", {}), ("precedent_cases", {})],
-    "shuffled_graph": [("situation", {}), ("precedent_cases", {})],
+    "simple_graph": [("situation", {}), ("precedent_cases", {}), ("paths", {})],
+    "sar_graph": [("situation", {}), ("precedent_cases", {}), ("paths", {})],
+    "shuffled_graph": [("situation", {}), ("precedent_cases", {}), ("paths", {})],
 }
 
 AGENT_CONFIGS = {
@@ -56,10 +59,10 @@ AGENT_CONFIGS = {
     # DeFine-style published baseline: factor profiles, analogues by profile similarity; no graph, no roles
     "analogical": {"kind": "analogical", "strip_roles": True, "allowed": {"profile", "analogues"}},
     "simple_graph": {"kind": "simple", "strip_roles": True,
-                     "allowed": {"situation", "precedent_cases", "compare", "neighbors", "precedents",
+                     "allowed": {"situation", "precedent_cases", "paths", "compare", "neighbors", "precedents",
                                  "precedent_metrics", "path", "scan_entities"}},
     "sar_graph": {"kind": "sar", "strip_roles": False,
-                  "allowed": {"situation", "precedent_cases", "compare", "neighbors", "precedents",
+                  "allowed": {"situation", "precedent_cases", "paths", "compare", "neighbors", "precedents",
                               "precedent_metrics", "path", "scan_entities"}},
 }
 # secondary control: the SAR arm in every respect except that the roles are random
@@ -69,8 +72,10 @@ AGENT_CONFIGS["shuffled_graph"] = {**AGENT_CONFIGS["sar_graph"], "shuffle_roles"
 # ---------- protocol parsing ----------------------------------------------------------------
 def parse_agent_line(text):
     """First CALL/NOTE/DECIDE line in the model's output (tolerant of surrounding prose)."""
-    for raw in (text or "").splitlines():
-        line = raw.strip()
+    lines = [raw.strip() for raw in (text or "").splitlines()]
+    for i, line in enumerate(lines):
+        if line.startswith("DECIDE|") and not split_decision(line)[0]:       # the reason ran over several lines
+            return " ".join(filter(None, lines[i:]))
         if line.startswith(("CALL|", "NOTE|", "DECIDE|")):
             return line
     return None
@@ -83,7 +88,7 @@ def parse_decision(text):
     if not text:
         return None
     low = text.strip().lower()
-    m = re.search(r"decide\s*\|\s*(yes|no)\b", low)
+    m = re.search(r"decide\s*\|.*\|\s*(yes|no)\s*\.?\s*$", low) or re.search(r"decide\s*\|\s*(yes|no)\b", low)
     if m:
         return m.group(1)
     m = re.search(r"(?:decide|final|answer)\s*[:|]?\s*(yes|no)\b", low)
@@ -98,6 +103,16 @@ def parse_decision(text):
     if no_n and not yes_n:
         return "no"
     return None
+
+
+def split_decision(line):
+    """(verdict, reason) of a DECIDE line, with the verdict last as asked, or first."""
+    parts = [p.strip() for p in line.split("|")[1:]]
+    verdict = re.compile(r"(yes|no|abstain)\b", re.I)
+    if len(parts) > 1 and re.fullmatch(r"(yes|no|abstain)[.!]?", parts[-1], re.I):
+        return parts[-1].lower().strip(".!"), "|".join(parts[:-1]).strip()
+    m = verdict.match(parts[0]) if parts else None
+    return (parts[0].lower(), "|".join(parts[1:]).strip()) if m else ("", "|".join(parts).strip())
 
 
 def parse_kv(argstr):
@@ -154,6 +169,10 @@ def execute_tool(name, kv, view, query_ticker, query_situation_date, strip_roles
                                          per_case=int(kv.get("per_case", cfg.CHUNKS_PER_PRECEDENT)), state=state)
         lb = _is_ladybug(view)
         X = _lb_tools() if lb else None
+        if name == "paths":
+            if not lb:
+                raise ValueError("paths needs a LadybugDB view")
+            return X.tool_paths(view, strip_roles, start=kv.get("from"), through=kv.get("through"), shuffle=shuffle)
         if name == "scan_entities":
             return (X.tool_scan_entities if lb else tool_scan_entities)(
                 view, contains=kv.get("contains"), sector=kv.get("sector"), kind=kv.get("kind"),
@@ -264,6 +283,13 @@ def _worked_out(notes, pool):
     both figures must be in the evidence and the arithmetic must be right."""
     out = set()
     for note in notes:
+        pcts = [(m.start(), float(m.group(1).replace(",", ""))) for m in _PCT_RE.finditer(note)]
+        shown = [(at, v) for at, v in pcts if v in pool]
+        for m in _FIG_RE.finditer(note):                 # "7.7% is 4.3 points below 12.0%"
+            v = float(m.group(1).replace(",", ""))
+            near = [p for at, p in shown if at != m.start() and abs(at - m.start()) <= 150]
+            if not m.group(2) and any(abs(d - v) < 0.051 for i, a in enumerate(near) for b in near[i + 1:] for d in (abs(a - b), a + b)):
+                out.add(m.group(1).replace(",", ""))
         nums = [(m.start(), m.group(1).replace(",", ""), _SCALE.get((m.group(2) or "").lower(), 1.0), bool(_PCT_RE.match(note, m.start(1))))
                 for m in _FIG_RE.finditer(note)]
         amounts = [(at, float(s) * k, _half_unit(s) * k if k != 1.0 else 0.0) for at, s, k, pct in nums
@@ -301,7 +327,7 @@ def unsupported_figures(reason, evidence, notes=()):
 
 
 _OUTCOME_LINE = re.compile(r"\boutcome ?= ?(?:yes|no)\b", re.I)
-_OWN_WINDOW = re.compile(r"\b(?:resolved|outcomes?|earlier|precedents?)\b", re.I)
+_OWN_WINDOW = re.compile(r"\b(?:resolved|outcomes?|earlier|precedents?|analog(?:ue|ous)?s?)\b", re.I)
 
 
 def tickers_with_outcome(text):
@@ -409,7 +435,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         r = _call(t, kv)
         if r.startswith("ERROR:"):
             raise RuntimeError(f"seeded tool {t} failed for {query_ticker}: {r[:200]}")
-        pending.append(f"(auto-run: CALL|{t}|{';'.join(f'{k}={v}' for k, v in kv.items())})\n" + r)
+        pending.append(f"(auto-run: CALL|{t}|{';'.join(f'{k}={v}' for k, v in kv.items()).replace('{TICKER}', query_ticker)})\n" + r)
     pending_result = pending.pop(0) if pending else None
 
     for _turn in range(max_calls * 3 + 8):
@@ -428,19 +454,17 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         prec_tickers = list(seen_precedents)
         force = n_calls >= max_calls or repeat_streak >= cfg.AGENT_MAX_REPEATS
         if force:
-            user = (f"{notes_block}\n\nNo more calls. From the notes, emit DECIDE|yes|<reason> or DECIDE|no|<reason> "
-                    f"citing {query_ticker}'s numbers and at least one precedent with its outcome"
-                    + (" (DECIDE|abstain only if the precedents conflict)." if prec_tickers else " (or DECIDE|abstain if none exist)."))
+            user = (f"{notes_block}\n\nNo more calls. From the notes, emit DECIDE|<reason>|yes or DECIDE|<reason>|no, "
+                    f"the reason citing {query_ticker}'s numbers and at least one precedent with its outcome"
+                    + (" (DECIDE|<reason>|abstain only if the precedents conflict)." if prec_tickers else " (or DECIDE|<reason>|abstain if none exist)."))
         else:
             user = (f"{notes_block}\n\n(tool calls used: {n_calls}/{max_calls}; precedents in notes: "
-                    f"{', '.join(prec_tickers) if prec_tickers else 'none'})\nNext single line -- CALL|tool|args, or DECIDE|yes/no|<reason>:")
-        resp, _ = chat(sys_prompt, user, category=category, max_tokens=320)
+                    f"{', '.join(prec_tickers) if prec_tickers else 'none'})\nNext single line -- CALL|tool|args, or DECIDE|<reason>|yes/no:")
+        resp, _ = chat(sys_prompt, user, category=category, max_tokens=480)      # the comparison is written out before the answer
         line = parse_agent_line(resp)
 
         if line and line.startswith("DECIDE|"):
-            parts = line.split("|", 2)
-            verdict = parts[1].strip().lower() if len(parts) > 1 else ""
-            reason = parts[2].strip() if len(parts) > 2 else ""
+            verdict, reason = split_decision(line)
             if verdict.startswith("abstain"):
                 if prec_tickers and not nudged_abstain:
                     nudged_abstain = True
@@ -471,7 +495,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
                                    "exactly as the tools showed them, or a percentage together with the two figures it comes from. ") if bad else "DECIDE rejected: ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
-                                  "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL compare first.")
+                                  "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL a tool first.")
                 continue
         if line and line.startswith("CALL|") and not force:
             tool_name, _, argstr = line[len("CALL|"):].partition("|")

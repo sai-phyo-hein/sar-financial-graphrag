@@ -1,5 +1,5 @@
 """Case-centric tools (notebook 7d): the target's situation, precedent cases, compare, and the
-plaintext arm's precedent chunks. All arms see the same retrieved precedents."""
+plaintext arm's precedent chunks. Both graph arms see the same precedents; the plaintext arm finds its own by text."""
 from __future__ import annotations
 
 import re
@@ -8,6 +8,7 @@ from collections import Counter
 import numpy as np
 
 from .. import config as cfg
+from ..graph.situation import situation_names
 from ..llm import or_embed
 from ..sec.statements import _local_name, _revenue_rank
 from ..state import STATE
@@ -15,7 +16,7 @@ from ..store import find_case
 from ..utils import as_date, fmt_val
 from .cards import canon_metric, case_card, is_date_label, is_revenue_like, metric_rows, yoy
 from .question import case_question, question_line, target_question
-from .retrieval import case_header, ladybug_db, retrieve_precedent_cases, target_case
+from .retrieval import case_header, ladybug_db, retrieve_precedent_cases, retrieve_text_precedents, target_case
 
 
 def tool_situation(query_ticker, query_situation_date, strip_roles, shuffle=None):
@@ -27,7 +28,7 @@ def tool_situation(query_ticker, query_situation_date, strip_roles, shuffle=None
     hdr = (f"TARGET {query_ticker} | sector={sec} | standing at T-1 = {str(query_situation_date)[:10]}{tq} "
            "| outcome: HIDDEN (this is the prediction)")
     return case_card(list(cc["sit_tr"]) + list(cc["act_tr"]), strip_roles, hdr, shuffle=shuffle, ticker=query_ticker,
-                     question=target_question(query_ticker, query_situation_date, cc))
+                     question=target_question(query_ticker, query_situation_date, cc), states=situation_names(c) if c else ())
 
 
 def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None, sector=None, include_own=True, state=None,
@@ -42,7 +43,8 @@ def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None
     lines = [f"{len(hits)} most similar resolved cases (outcome public by T-1): yes={tally.get('yes', 0)} no={tally.get('no', 0)}"]
     for sim, c in hits:
         lines.append(case_card(c["triples"], strip_roles, case_header(c, sim, query_ticker, strip_roles), outcome=c["result"],
-                               max_metrics=8, max_actions=4, shuffle=shuffle, ticker=c["ticker"], question=case_question(c)))
+                               max_metrics=8, max_actions=4, shuffle=shuffle, ticker=c["ticker"], question=case_question(c),
+                               states=situation_names(c)))
     lines.append("Compare the target's trajectory to these cases with compare|metric=<metric name from the cards>.")
     return "\n".join(lines)
 
@@ -108,6 +110,10 @@ def tool_compare(metric, query_ticker, query_situation_date, strip_roles, state=
     return "\n".join(lines)
 
 
+# which passages of the target's own filings stand for it in the search for similar cases
+CASE_SEARCH_QUERY = "revenue results, year-over-year change, growth drivers and outlook"
+
+
 def rank_case_chunks(ticker, situation_date, qv, per_case):
     """A precedent case's chunks ranked by cosine to ``qv``, from the LadybugDB file."""
     from .explore_ladybug import case_chunks, get_connection
@@ -122,26 +128,27 @@ def rank_case_chunks_memory(ticker, situation_date, qv, per_case):
 
 
 def tool_precedent_chunks(query, query_ticker, query_situation_date, k_cases=None, per_case=None, state=None):
-    """Plaintext arm: the SAME precedent cases delivered as source text, each tagged with its outcome."""
+    """Plaintext arm: the resolved cases with the most similar filing text, as that text, each tagged with its outcome.
+    No graph, no profile and no computed figure: similarity search over text is all this arm has."""
     k_cases = cfg.K_PRECEDENT_CASES if k_cases is None else k_cases
     per_case = cfg.CHUNKS_PER_PRECEDENT if per_case is None else per_case
     hits = (state or {}).get("precedents") or []
     if len(hits) != k_cases:   # the text arm can ask for more cases, as the graph arms can
-        hits = retrieve_precedent_cases(query_ticker, query_situation_date, k=k_cases)
+        hits = retrieve_text_precedents(query_ticker, query_situation_date,
+                                        or_embed([CASE_SEARCH_QUERY], category="tool_chunk_query")[0], k=k_cases)
     if state is not None:
         state["precedents"] = hits
     if not hits:
         return "No resolved case is public before T-1 for this target."
-    qv = or_embed([query or "revenue results, growth drivers and outlook"], category="tool_chunk_query")[0]
+    qv = or_embed([query or CASE_SEARCH_QUERY], category="tool_chunk_query")[0]
     tally = Counter(c["result"] for _, c in hits)
-    lines = [f"{len(hits)} most similar resolved cases (yes={tally.get('yes', 0)} no={tally.get('no', 0)}); "
+    lines = [f"{len(hits)} resolved cases with the most similar text (yes={tally.get('yes', 0)} no={tally.get('no', 0)}); "
              f"{per_case} chunk(s) each for '{query}':"]
     for sim, c in hits:
         sd = as_date(c["situation_date"])
         ranked = rank_case_chunks(c["ticker"], sd, qv, per_case)
         own = " (target's own earlier window)" if c["ticker"] == query_ticker else ""
         lines.append(f"--- {c['ticker']}{own} | filed {sd} | similarity={sim:.2f} | OUTCOME = {c['result']}")
-        lines.append("    " + question_line(case_question(c)))
         if not ranked:
             lines.append("    (no stored text for this case)")
         for ch in ranked:

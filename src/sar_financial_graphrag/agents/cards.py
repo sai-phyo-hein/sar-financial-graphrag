@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from .. import config as cfg
+from ..graph.taxonomy import action_type
 from ..state import STATE
 from ..utils import as_date, fmt_val
 from .explore import kind_label, pred_label
@@ -83,7 +84,8 @@ def metric_rows(triples):
             name += " [Q, 10-Q]"
         if (p.get("role") or "") == "result":
             name += " (next period)"
-        r = rows.setdefault(name, {"periods": {}, "yoy": {}, "pred": t["predicate"], "role": p.get("role") or "other",
+        kind = action_type(p.get("action_type"), t["predicate"], o["name"]) if p.get("role") == "action" else None
+        r = rows.setdefault(name, {"atype": kind, "periods": {}, "yoy": {}, "pred": t["predicate"], "role": p.get("role") or "other",
                                    "label": o.get("label") or "Entity", "text": [], "stmt": False})
         is_stmt = p.get("source") == "statement"
         lab, v = plabel(p), num(p.get("value"))
@@ -148,17 +150,20 @@ def fmt_metric_line(name, r, strip_roles, hide_kind=None):
             parts.append(s)
     else:
         parts.append(pred_label(r["pred"], strip_roles))
+    if r.get("atype"):
+        parts.append(f"linked to {r['atype']}")
     if not strip_roles:
         parts.append(f"role={r['role']}")
     return " | ".join(parts)
 
 
 def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_actions=None, shuffle=None, ticker=None,
-              question=None):
+              question=None, states=()):
     """The revenue line that is scored first (``question``), then revenue-like metrics, newest first, with YoY deltas.
     A precedent's card also states its own question in numbers, as in every arm. Both graph arms
     get the same facts in the same order; only the SAR arm gets the role headings and tags.
-    ``shuffle`` (a ``RoleShuffle``, with ``ticker``): the same facts under randomly assigned headings."""
+    ``states``: the case's situation types. They and the action types are the nodes that companies share, so they come
+    first in their group. ``shuffle`` (a ``RoleShuffle``, with ``ticker``): the same facts under randomly assigned headings."""
     max_metrics = cfg.CARD_MAX_METRICS if max_metrics is None else max_metrics
     max_actions = cfg.CARD_MAX_ACTIONS if max_actions is None else max_actions
     rows = metric_rows(triples)
@@ -171,6 +176,10 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
 
     sit = sorted([kv for kv in rows.items() if kv[1]["role"] not in ("action", "result")], key=_score)
     act = sorted([kv for kv in rows.items() if kv[1]["role"] == "action"], key=_score)
+    kinds = list(dict.fromkeys(r["atype"] for _, r in act))
+    nth = {k: iter(range(len(act))) for k in kinds}                  # one of each type before a second of any
+    act = [kv for _, kv in sorted(((next(nth[kv[1]["atype"]]), kv) for kv in act), key=lambda x: x[0])]
+    linked = {"situation": list(states), "action": kinds}
     res = sorted([kv for kv in rows.items() if kv[1]["role"] == "result"], key=_score) if outcome is not None else []
     # facts from the text ("Belbuca revenue") must not push the statement figures off the card
     extra = {name for name, _ in [kv for kv in sit if not kv[1]["stmt"]][cfg.CARD_MAX_TEXT_FACTS:]}
@@ -186,6 +195,9 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
             facts.append((name, {**r, "role": role, "pred": shuffle.relation(r["pred"], role)}))
         sit = [f for f in facts if f[1]["role"] != "action"]
         act = [f for f in facts if f[1]["role"] == "action"]
+        roles = [(n, shuffle.role(ticker, n, true)) for true, names in linked.items() for n in names]
+        linked = {role: [n for n, r in roles if r == role] for role in linked}
+    link_lines = {role: [f"    linked to: {', '.join(names)}"] if names else [] for role, names in linked.items()}
     hide_kind = strip_roles or shuffle is not None
     lines = [header + (f"  ->  OUTCOME = {outcome}" if outcome is not None else "")]
     if outcome is not None:
@@ -193,19 +205,19 @@ def case_card(triples, strip_roles, header, outcome=None, max_metrics=None, max_
     if strip_roles:
         # exactly the facts the SAR card shows, in the same order, without the tags: the two graph
         # arms differ only in the typing, not in which facts they see or where they see them
-        for name, r in sit + act:
-            lines.append("    " + fmt_metric_line(name, r, True))
+        for role, facts in (("situation", sit), ("action", act)):
+            lines += link_lines[role] + ["    " + fmt_metric_line(name, r, True) for name, r in facts]
         if res:
             lines.append("  what followed (the following period, known only after it was filed; FY = annual 10-K figures, "
                          "Q = quarterly 10-Q)")
             for name, r in res[:6]:
                 lines.append("    " + fmt_metric_line(name, r, True))
     else:
-        lines.append("  [SITUATION]")
+        lines += ["  [SITUATION]", *link_lines["situation"]]
         for name, r in sit:
             lines.append("    " + fmt_metric_line(name, r, False, hide_kind))
-        if act:
-            lines.append("  [ACTION]")
+        if act or link_lines["action"]:
+            lines += ["  [ACTION]", *link_lines["action"]]
             for name, r in act:
                 lines.append("    " + fmt_metric_line(name, r, False, hide_kind))
         if res:

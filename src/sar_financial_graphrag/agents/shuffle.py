@@ -20,7 +20,7 @@ from ..state import STATE
 
 SHUFFLED = ("situation", "action")
 _ACTION_RELATIONS = frozenset({"TOOK", "ACTS_ON"})
-_SITUATION_RELATIONS = frozenset({"REPORTS", "REPORTED", "CITES"})
+_SITUATION_RELATIONS = frozenset({"SHOWS", "REPORTS", "REPORTED", "CITES"})
 
 
 def action_share(cases=None, max_metrics=8, max_actions=4):

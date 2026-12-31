@@ -1,6 +1,7 @@
-"""Precedent-case retrieval, identical for every arm.
+"""Precedent-case retrieval. The graph arms share one query on the case graph; the text arm searches the filing text
+(``retrieve_text_precedents``) and uses nothing from the graph; the analogical arm has its own (``analogical.py``).
 
-Primary: a meta-path query on the point-in-time case graph (notebook 7e). Fallback: cosine
+Graph arms: a meta-path query on the point-in-time case graph (notebook 7e). Fallback: cosine
 similarity of the case-text embeddings (7d), used when the case graph is absent or the target
 case is not in it.
 """
@@ -91,6 +92,19 @@ def retrieve_precedent_cases(query_ticker, query_situation_date, k=None, sector=
     return retrieve_precedent_cases_embedding(query_ticker, query_situation_date, k=k, sector=sector, include_own=include_own)
 
 
+def retrieve_text_precedents(query_ticker, query_situation_date, query_vec, k=None):
+    """Top-k resolved cases by similarity of the filing text alone. [(similarity, case)]"""
+    from .explore_ladybug import get_connection, text_precedents
+    hits = []
+    for sim, cid in text_precedents(get_connection(ladybug_db()), query_ticker, query_situation_date,
+                                    cfg.K_PRECEDENT_CASES if k is None else k, query_vec):
+        tk, sd = cid[2:].split("@", 1)
+        c = find_case(tk, sd)
+        if c is not None:
+            hits.append((sim, c))
+    return hits
+
+
 def retrieve_precedent_cases_memory(query_ticker, query_situation_date, k=None, sector=None, include_own=True):
     """Reference implementation on the in-memory case graph. No run uses it: the tests compare the
     LadybugDB retrieval against it on the same cases."""
@@ -120,7 +134,12 @@ def case_header(c, sim, query_ticker, strip_roles=False):
     mp = c.get("_metapath")
     tl = c.get("target_label")
     tq = (f" | target FY{tl[0]} Q{tl[1]}" + (f" ({c.get('result_form')})" if c.get("result_form") else "")) if tl else ""
-    why = (f" | match: metrics {mp['metric']:.2f} ({mp['shared_metrics']} shared) {'other facts' if strip_roles else 'actions'} {mp['action']:.2f} "
-           f"sector {mp['sector']:.0f} same-period {mp.get('period', 0):.1f} text {mp['emb']:.2f}" if mp else "")
+    why = ""
+    if mp:                              # the links themselves, not a score per kind of link
+        shared = ([f"{'' if strip_roles else '[SITUATION] '}{', '.join(mp['situations'])}"] if mp["situations"] else []) + \
+                 ([f"{'' if strip_roles else '[ACTION] '}{', '.join(mp['actions'])}"] if mp["actions"] else [])
+        shared.append(f"{mp['shared_metrics']} metrics ({mp['metric']:.0%} moving the same way)")
+        why = (f" | linked to the target by: {'; '.join(shared)}"
+               + (f"; {mp['shared_entities']} other entities" if mp["shared_entities"] else "") + ("; same sector" if mp["sector"] else ""))
     return (f"PRECEDENT {c['ticker']}{own}{tq} | sector={c.get('sector') or '-'} | {'filed' if strip_roles else 'situation filed'} {str(c['situation_date'])[:10]} "
             f"| resolved {str(c['result_known_date'])[:10]} | score={sim:.2f}{why}")

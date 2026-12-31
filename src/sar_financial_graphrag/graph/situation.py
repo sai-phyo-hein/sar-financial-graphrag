@@ -42,6 +42,12 @@ def _over_window(series):
     return series[min(series)], series[max(series)]
 
 
+def situation_names(case):
+    """The node names of a case's situation types, e.g. GROWTH_BELOW_BAR, in the order of ``SITUATION_TYPES``."""
+    found = situation_types(case)
+    return [f"{kind}_{found[kind]}" for kind in SITUATION_TYPES if kind in found]
+
+
 def situation_types(case):
     """{kind: type}; a kind whose lines are missing is left out."""
     out, q, tr = {}, case_question(case), case["triples"]

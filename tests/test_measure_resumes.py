@@ -29,7 +29,7 @@ def test_an_agent_answer_is_paid_for_once_per_arm_model_and_provider(monkeypatch
 
 
 def test_measure_needs_a_pinned_provider_and_stops_at_its_budget(world, monkeypatch):
-    STATE.unified_graph = {"nodes": {}, "edges": []}
+    STATE.unified_graph, STATE.case_graph = {"nodes": {}, "edges": []}, {"typed_situations": True}
     STATE.current_cases.update({"AAA": {"situation_date": world["t1"], "ticker": "AAA"}})
     monkeypatch.setattr(cfg, "AGENT_PROVIDER", None)
     with pytest.raises(StopRun, match="AGENT_PROVIDER_ONLY"):

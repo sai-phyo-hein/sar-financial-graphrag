@@ -185,7 +185,7 @@ def test_an_interrupted_prediction_keeps_its_finished_rows(world, monkeypatch, t
     import json
     import os
     monkeypatch.setattr(cfg, "MAX_PREDICT_WORKERS", 1)
-    STATE.unified_graph = {"nodes": {}, "edges": []}
+    STATE.unified_graph, STATE.case_graph = {"nodes": {}, "edges": []}, {"typed_situations": True}
     STATE.current_cases.update({k: {"situation_date": world["t1"], "ticker": k} for k in ("AAA", "ZZZ")})
 
     def one(item, shuffle=None):

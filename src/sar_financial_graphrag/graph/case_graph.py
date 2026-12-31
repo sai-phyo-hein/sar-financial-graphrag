@@ -8,12 +8,13 @@ event node (W3C n-ary pattern, EventKG/SEM), with XBRL's fact model for the nume
     Case ----PRECEDES----> Case          same company, previous window
     Case ----REPORTS-----> Metric        situation: valid time <= anchor quarter
     Case ----RESULTED_IN-> Metric        result: valid time = target quarter, known_at = result filing
+    Case ----SHOWS-------> SituationType closed set, computed from the statements (``situation.py``)
     Case ----TOOK--------> ActionType    closed taxonomy
     Case ----ACTS_ON-----> Entity        the action's object
     Case ----CITES-------> Entity        qualitative situation facts
     * outcome visible iff result_known_date <= T-1
 
-SAR is structural: REPORTS/CITES = situation, TOOK/ACTS_ON = action, outcome = result. The flat
+SAR is structural: SHOWS/REPORTS/CITES = situation, TOOK/ACTS_ON = action, outcome = result. The flat
 Ticker->Entity graph used by the exploration tools is a projection (``project_flat``).
 """
 from __future__ import annotations
@@ -27,7 +28,9 @@ from ..runtime import Stage
 from ..utils import as_date
 from .taxonomy import action_type
 
-META_PATH_WEIGHTS = {"metric_sign": 0.40, "action_type": 0.20, "cites": 0.05, "sector": 0.10,
+# metric_sign and situation share what the metric directions alone had: about a hundred lines, most of them minor, drowned
+# the few that say what state a company is in. Set by design, not fitted to any result.
+META_PATH_WEIGHTS = {"metric_sign": 0.20, "situation": 0.20, "action_type": 0.20, "cites": 0.05, "sector": 0.10,
                      "same_period": 0.20, "embedding": 0.05}
 # same_period: the precedent's target quarter and result filing form equal the target's
 # (Q4/10-K with Q4/10-K, Q2/10-Q with Q2/10-Q) -- the comparability rule the label itself uses.
@@ -36,7 +39,7 @@ META_PATH_WEIGHTS = {"metric_sign": 0.40, "action_type": 0.20, "cites": 0.05, "s
 # The model labels entities freely, and some labels are names of this graph's own node types. An acquired "Company" is
 # not a study firm and a legal "Case" is not a SAR case: such an entity gets another label.
 _OWN_TYPES = {"company": "Organization", "ticker": "Organization", "sector": "Industry", "case": "Entity", "sarcase": "Entity",
-              "actiontype": "Entity"}
+              "actiontype": "Entity", "situationtype": "Entity"}
 
 
 def entity_label(label):
@@ -55,6 +58,7 @@ def case_id(ticker, situation_date):
 def build_case_graph(cases, registries):
     """cases: case-store dicts (ticker, triples, result, result_known_date, situation_date, sector,
     embedding, target_label, result_form, situation_form)."""
+    from .situation import situation_names  # it reads the question from ``agents``, which imports this module
     R = registries
     ent_items, lab_items = [], []
     for c in cases:
@@ -73,7 +77,7 @@ def build_case_graph(cases, registries):
         lab = R["label"].canonical_name[lab_map[(o.get("label") or "Entity").strip()]]
         return f"E:{cid}", R["entity"].canonical_name[cid], entity_label(lab)
 
-    g = {"nodes": {}, "edges": [], "adjacency": {}, "entity_vecs": {}, "kind": "case_graph"}
+    g = {"nodes": {}, "edges": [], "adjacency": {}, "entity_vecs": {}, "kind": "case_graph", "typed_situations": True}
 
     def add_node(nid, **attrs):
         n = g["nodes"].setdefault(nid, {})
@@ -104,6 +108,8 @@ def build_case_graph(cases, registries):
                        result_form=c.get("result_form"), situation_form=c.get("situation_form"))
         add_edge(cu, cid, "HAS_CASE", {"ticker": tk, "situation_date": sd})
         by_company[tk].append((sd, cid))
+        for name in situation_names(c):
+            add_edge(cid, add_node(f"X:{name}", name=name, kind="SituationType"), "SHOWS", {"ticker": tk})
         seen_metric_period = set()
         for t in c["triples"]:
             o = t["object"]
@@ -188,7 +194,7 @@ def _yoy_float(p):
 def case_profile(cv, cid):
     """Feature bundle of a case: metrics with YoY sign, action types, cites, sector, embedding."""
     d = cv["nodes"][cid]
-    prof = {"metrics": {}, "actions": set(), "sector": d.get("sector"), "emb": d.get("embedding"), "cites": set(),
+    prof = {"metrics": {}, "situations": set(), "actions": set(), "sector": d.get("sector"), "emb": d.get("embedding"), "cites": set(),
             "target_quarter": d.get("target_quarter"), "result_form": d.get("result_form")}
     for i in cv["adjacency"].get(cid, []):
         e = cv["edges"][i]
@@ -204,6 +210,8 @@ def case_profile(cv, cid):
             yoy = _yoy_float(p)
             if yoy is not None:
                 prof.setdefault("results", {})[e["v"]] = 1 if yoy > 0 else -1
+        elif e["predicate"] == "SHOWS":
+            prof["situations"].add(e["v"])
         elif e["predicate"] == "TOOK":
             prof["actions"].add(e["v"])
         elif e["predicate"] == "CITES":
@@ -213,7 +221,7 @@ def case_profile(cv, cid):
 
 def metapath_precedents(cv, target_cid, k=5, sector=None, include_own=True, weights=None):
     """Score every resolved case by meta-path overlap with the target:
-    Case-Metric-Case (same metric, same YoY sign), Case-ActionType-Case, Case-Entity-Case,
+    Case-Metric-Case (same metric, same YoY sign), Case-SituationType-Case, Case-ActionType-Case, Case-Entity-Case,
     Case-Company-Sector-Company-Case, same-period comparability, embedding cosine as tiebreaker."""
     tp = case_profile(cv, target_cid)
     qt = cv["query_ticker"]
@@ -237,12 +245,13 @@ def metapath_precedents(cv, target_cid, k=5, sector=None, include_own=True, weig
 
 def score_metapath(tp, cands, k=5, weights=None):
     """Shared scoring (in-memory and LadybugDB backends). ``tp``/profiles: metrics {id: (sign, period_end)},
-    actions, cites, sector, target_quarter, result_form. ``cands``: [(case_id, profile, cosine or None)]."""
+    situations, actions, cites, sector, target_quarter, result_form. ``cands``: [(case_id, profile, cosine or None)]."""
     W = weights or META_PATH_WEIGHTS
     out = []
     for cid, pp, cos in cands:
         shared = set(tp["metrics"]) & set(pp["metrics"])
         s_metric = (sum(1 for m in shared if tp["metrics"][m][0] == pp["metrics"][m][0]) / len(tp["metrics"])) if tp["metrics"] else 0.0
+        s_situation = len(tp["situations"] & pp["situations"]) / len(tp["situations"]) if tp["situations"] else 0.0
         s_action = (len(tp["actions"] & pp["actions"]) / len(tp["actions"] | pp["actions"])) if (tp["actions"] | pp["actions"]) else 0.0
         s_cites = (len(tp["cites"] & pp["cites"]) / len(tp["cites"] | pp["cites"])) if (tp["cites"] | pp["cites"]) else 0.0
         s_sector = 1.0 if (tp["sector"] and tp["sector"] == pp["sector"]) else 0.0
@@ -252,10 +261,13 @@ def score_metapath(tp, cands, k=5, weights=None):
             s_period += 0.5
         if tp.get("result_form") and tp["result_form"] == pp.get("result_form"):
             s_period += 0.5
-        score = (W["metric_sign"] * s_metric + W["action_type"] * s_action + W["cites"] * s_cites + W["sector"] * s_sector
+        score = (W["metric_sign"] * s_metric + W["situation"] * s_situation + W["action_type"] * s_action + W["cites"] * s_cites + W["sector"] * s_sector
                  + W["same_period"] * s_period + W["embedding"] * max(s_emb, 0))
         out.append((score, cid, {"metric": round(s_metric, 2), "action": round(s_action, 2), "cites": round(s_cites, 2),
-                                 "sector": s_sector, "period": s_period, "emb": round(s_emb, 2), "shared_metrics": len(shared)}))
+                                 "sector": s_sector, "period": s_period, "emb": round(s_emb, 2), "shared_metrics": len(shared),
+                                 "situations": sorted(x[2:] for x in tp["situations"] & pp["situations"]),
+                                 "actions": sorted(x[2:] for x in tp["actions"] & pp["actions"]),
+                                 "shared_entities": len(tp["cites"] & pp["cites"])}))
     out.sort(key=lambda x: -x[0])
     return out[:k]
 
@@ -290,7 +302,7 @@ def project_flat(cg):
         p.update({"file_date": c.get("result_known_date") if is_res else c["situation_date"],
                   "outcome": c.get("outcome"), "result_known_date": c.get("result_known_date"),
                   "role": "result" if is_res else ("action" if e["predicate"] in ("TOOK", "ACTS_ON") else "situation")})
-        pred = {"REPORTS": p.get("original_predicate") or "REPORTED", "RESULTED_IN": "RESULTED_IN",
+        pred = {"SHOWS": "SHOWS", "REPORTS": p.get("original_predicate") or "REPORTED", "RESULTED_IN": "RESULTED_IN",
                 "CITES": p.get("original_predicate") or "CITES",
                 "TOOK": p.get("original_predicate") or "TOOK", "ACTS_ON": "ACTS_ON"}[e["predicate"]]
         add(f"T:{c['ticker']}", e["v"], pred, p)

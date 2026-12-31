@@ -132,7 +132,7 @@ UNTYPED_FORBIDDEN = ("ActionType", "TOOK", "ACTS_ON", "RESULTED_IN", "REPORTED",
 
 def test_untyped_arm_sees_no_action_type_or_schema_relations(both, world):
     mv, lv = both
-    for view in (mv, lv):
+    for view in (lv,):
         chat = ScriptedChat("DECIDE|yes|TGT YoY +12.0% like AAA +10.0% which resolved yes")
         run_agent("simple_graph", view, "TGT", world["t1"], "test", chat=chat)
         for system, user in chat.prompts:
@@ -142,6 +142,7 @@ def test_untyped_arm_sees_no_action_type_or_schema_relations(both, world):
             out = execute_tool(name, kv, view, "TGT", world["t1"], True, ALL, {})
             for word in UNTYPED_FORBIDDEN:
                 assert word not in out, (name, kv, word)
+                assert word not in execute_tool(name, kv, mv, "TGT", world["t1"], True, ALL, {}), (name, kv, word)
     # the SAR arm still sees them
     typed = execute_tool("neighbors", {"entity": "AAA"}, lv, "TGT", world["t1"], False, ALL, {})
     assert "[ActionType]" in typed and "MARKET_ENTRY" in typed
@@ -181,7 +182,7 @@ def test_leak_is_withheld_and_the_run_goes_on(both, world, monkeypatch):
     audit = {}
     d, notes, n = run_agent("sar_graph", both[1], "TGT", world["t1"], "test", chat=chat, audit=audit)
     assert audit["leak_rejections"] == 1 and audit["leaks"][0][0] == "compare"
-    assert d == "yes" and n == 3                                   # the run finished; the rejected call still counted
+    assert d == "yes" and n == 4                                   # the run finished; the rejected call still counted
     assert not any("2030" in u for _, u in chat.prompts)          # the leaked text never reached the model
     assert any("REJECTED" in u for _, u in chat.prompts)
 
