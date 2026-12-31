@@ -90,3 +90,35 @@ def test_typographic_characters_do_not_fail_the_grounding_check():
     assert unsupported_figures("margin 42.3%", seen) == ["42.3"] and unsupported_figures("65% yes", seen) == ["65"]
     assert unsupported_figures("growth of 9%", seen) == ["9"]             # one digit could be anything
     assert plain("NOTE|a|b") == "NOTE|a|b" and plain("the 5 | 6 table") == "the 5 | 6 table"
+
+
+SHOWN = ["PRG change to beat +55.23M; Q1 +42.22M; Q2 +12.50M; Q3 -11.04M; ITGR OUTCOME = no"]
+
+
+def test_correct_sums_of_shown_amounts_are_grounded_and_wrong_ones_are_not():
+    from sar_financial_graphrag.agents.loop import unsupported_figures
+    good = "Q1 was +$42.22 M, Q2 +$12.50 M, Q3 -$11.04 M, giving $43.68 M so far, still $11.55 M short of the $55.23 M to beat"
+    assert unsupported_figures(good, SHOWN) == []
+    assert unsupported_figures(good.replace("43.68", "44.68"), SHOWN) == ["11.55", "44.68"]
+    assert unsupported_figures(good.replace("11.55", "12.55"), SHOWN) == ["12.55"]
+    assert unsupported_figures("Q1 +$42.22 M and Q2 +$12.50 M already sum to $54.72 M", SHOWN) == []
+
+
+def test_the_text_arm_may_subtract_two_statement_lines():
+    from sar_financial_graphrag.agents.loop import unsupported_figures
+    text = ["--- [TGT]\nus-gaap_Revenues was 185585, as of 2024-03-31 (Q)\nus-gaap_Revenues was 70234, as of 2023-03-31 (Q)\nin thousands"]
+    assert unsupported_figures("revenue rose by $115,351 thousand", text) == []
+    assert unsupported_figures("revenue rose by $116,351 thousand", text) == ["116351"]
+    assert unsupported_figures("revenue of $185.585 M", text) == [] and unsupported_figures("revenue of $186.585 M", text) == ["186.585"]
+
+
+def test_a_refused_decision_is_named_once_and_not_repeated_for_ever(world):
+    from sar_financial_graphrag.agents.loop import MAX_REJECTED, run_agent
+
+    from .test_agent_loop import ScriptedChat, _setup
+    chat, audit = ScriptedChat("DECIDE|TGT grew 37.5% like AAA which resolved yes|yes"), {}
+    d, notes, _ = run_agent("sar_graph", _setup(world), "TGT", world["t1"], "test", chat=chat, audit=audit)
+    assert d is None and audit["grounded"] is False and len(audit["rejected"]) == MAX_REJECTED == 3
+    asked = [u for _, u in chat.prompts if "Your last DECIDE was refused" in u]
+    assert len(asked) == 2 and "37.5 is in no tool result" in asked[0] and not any("37.5" in n for n in notes[:-1])
+    assert not any("Tool result:" in u and "refused" in u for _, u in chat.prompts)          # it never becomes a note

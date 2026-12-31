@@ -382,6 +382,9 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
     answers, decisions sent back and cost over all arms together. It shows no accuracy: a model must not be chosen by which arm it helps.
   - *Grounding check, after the first trial of a thinking model:* answers are read in plain characters (typographic hyphens and spaces, bold protocol
     words); the share of yes or no in a shown count, and a shown percentage rounded further, count as grounded. The same rule holds for every arm.
+    So do correct running totals of shown amounts ("Q1 to Q3 sum to $43.68 M, $11.55 M short of the bar") and the change between two statement lines,
+    which the graph arms are shown and the text arm has to work out. Of 2,800 totals changed at random, 11 passed. A refused decision is told which
+    figure was the reason, outside the notes, and the third refusal is an abstention.
   - *`DECIDE|<reason>|yes/no`:* the reason comes before the answer, in every arm. A difference between two shown percentages counts as grounded.
   - *Analogical arm:* a profile with blank factors is asked for once more (`PROFILE_VERSION` 5, so all profiles are written again).
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the

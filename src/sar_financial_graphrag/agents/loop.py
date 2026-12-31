@@ -251,6 +251,18 @@ def _half_unit(s):
     return 0.5 * 10 ** -len(s.partition(".")[2])
 
 
+def changes_in_text(evidence):
+    """Year-over-year changes in money that the statement lines in ``evidence`` imply, as ``yoy_in_text`` for the percentages: the graph
+    arms are shown them, the text arm has to subtract."""
+    out = set()
+    for text in evidence:
+        for part in re.split(r"^---", text, flags=re.M):
+            for tags in (lambda t: t.upper() != "YTD", lambda t: t.upper() == "YTD"):
+                facts = [(c, float(v.replace(",", "")), as_date(d), tag) for c, v, d, tag in _STMT_FACT.findall(part) if tags(tag)]
+                out |= {abs(v - p) for v, p, _ in pair_yoy(facts).values() if p is not None}
+    return out
+
+
 def yoy_in_text(evidence):
     """Year-over-year changes (absolute %) that the statement lines in ``evidence`` imply. The graph and profile
     arms are shown these as ``YoY``; the text arm sees only the two figures. Each filing excerpt ("---") is
@@ -299,7 +311,8 @@ def _is_shown(s, scale, pool):
     if scale == 1.0:
         return v in pool
     # a table "in millions" shows 273.0 and the agent rightly says $273.0M; one or two digits could be anything
-    if v in pool and len(s.replace(".", "").strip("0")) >= 3:
+    digits = len(s.replace(".", "").strip("0"))
+    if v in pool and digits >= 3 or digits >= 5 and v * 1e3 in pool:            # "$168.121 M" from 168,121 in a table in thousands
         return True
     return any(abs(e / scale - v) <= _half_unit(s) + 1e-9 for e in pool)
 
@@ -320,6 +333,16 @@ def _worked_out(notes, pool):
                 for m in _FIG_RE.finditer(note)]
         amounts = [(at, float(s) * k, _half_unit(s) * k if k != 1.0 else 0.0) for at, s, k, pct in nums
                    if not pct and not (YEAR_RE.fullmatch(s) and k == 1.0) and float(s) >= 10 ** (k == 1.0) and _is_shown(s, k, pool)]
+        # running totals: "Q1 +$42.22 M, Q2 +$12.50 M and Q3 -$11.04 M sum to $43.68 M", neighbours in the text with their written signs;
+        # what is left to a target ("$11.55 M short of $55.23 M") then follows as a difference below
+        signed = [(at, -v if re.search(r"-\s?\$?\s?$", note[max(0, at - 3):at + 1].rstrip("0123456789")) else v, err) for at, v, err in amounts]
+        for at, s, k, pct in nums:
+            others = [x for x in signed if x[0] != at]
+            runs = [others[i:j] for i in range(len(others)) for j in range(i + 2, min(i + 4, len(others)) + 1)]
+            if not pct and k != 1.0 and any(abs(abs(sum(v for _, v, _ in run)) - float(s) * k) <= _half_unit(s) * k + sum(e for *_, e in run) + 1e-6
+                                            and abs(run[-1][0] - run[0][0]) <= 200 and min(abs(at - run[0][0]), abs(at - run[-1][0])) <= 250 for run in runs):
+                out.add(s)
+                amounts.append((at, float(s) * k, _half_unit(s) * k))
         for at, s, k, pct in nums:
             near = [(v, err) for pos, v, err in amounts if pos != at and abs(pos - at) <= 150]
             for i, (a, ea) in enumerate(near):
@@ -348,12 +371,14 @@ def unsupported_figures(reason, evidence, notes=()):
     pool |= {float(s) * _SCALE[m.lower()] for text in evidence for m in set(_TABLE_UNIT.findall(text)) for s, k in figures(text) if k == 1.0}
     missing = {s for s, k in figures(_NOT_A_FIGURE.sub(" ", reason or "")) if not _is_shown(s, k, pool)}
     if missing:
+        money = changes_in_text(evidence)
+        missing -= {s for s, k in figures(reason) if k != 1.0 and _is_shown(s, k, money)}
         missing -= _computed_percentages(reason, pool, evidence)
     return sorted(missing - _worked_out([*notes, reason], pool)) if missing else []
 
 
 _OUTCOME_LINE = re.compile(r"\boutcome ?= ?(?:yes|no)\b", re.I)
-_OWN_WINDOW = re.compile(r"\b(?:resolved|outcomes?|earlier|precedents?|analog(?:ue|ous)?s?)\b", re.I)
+_OWN_WINDOW = re.compile(r"\b(?:(?:similar|comparable|prior|previous) (?:case|window|filing)s?|own [^.]{0,40}(?:case|window|filing)s?|resolved|outcomes?|earlier|precedents?|analog(?:ue|ous)?s?)\b", re.I)
 
 
 def tickers_with_outcome(text):
@@ -399,6 +424,9 @@ def near_duplicate(note, notes, thresh=0.88):
 # ---------- the loop --------------------------------------------------------------------------
 LEAK_REJECTED = ("REJECTED: this tool output contained a date after T-1, so the leakage audit withheld it. "
                  "Nothing from it is shown. Narrow the call or use another tool.")
+
+
+MAX_REJECTED = 3         # the same model at temperature 0 repeats itself: without a limit it does so until the loop ends
 
 
 def run_agent(agent_name, view, query_ticker, query_situation_date, category, chat=None, audit=None, shuffle=None):
@@ -463,6 +491,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
             raise RuntimeError(f"seeded tool {t} failed for {query_ticker}: {r[:200]}")
         pending.append(f"(auto-run: CALL|{t}|{';'.join(f'{k}={v}' for k, v in kv.items()).replace('{TICKER}', query_ticker)})\n" + r)
     pending_result = pending.pop(0) if pending else None
+    feedback = ""
 
     for _turn in range(max_calls * 3 + 8):
         notes_block = "YOUR NOTES SO FAR:\n" + ("\n".join(f"- {n}" for n in notes) if notes else "(none yet)")
@@ -487,6 +516,8 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
         else:
             user = (f"{notes_block}\n\n(tool calls used: {n_calls}/{max_calls}; precedents in notes: "
                     f"{', '.join(prec_tickers) if prec_tickers else 'none'})\nNext single line -- CALL|tool|args, or DECIDE|<reason>|yes/no:")
+        if feedback:
+            user, feedback = f"{user}\n\n{feedback}", ""
         resp = plain(chat(sys_prompt, user, category=category, max_tokens=480)[0])      # the comparison is written out before the answer
         line = parse_agent_line(resp)
 
@@ -520,8 +551,13 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 # note, and echoing them would launder a fabricated number into the notes.
                 bad = unsupported_figures(reason, evidence, notes)
                 audit.setdefault("rejected", []).append(f"[{', '.join(bad) or 'no figure or precedent cited'}] {reason}")
-                pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
-                                   "exactly as the tools showed them, or a percentage together with the two figures it comes from. ") if bad else "DECIDE rejected: ") + \
+                if len(audit["rejected"]) >= MAX_REJECTED:
+                    notes.append(f"DECISION: abstain (refused {MAX_REJECTED} times by the grounding check; wanted {d}) -- {reason}")
+                    return None, notes, n_calls
+                # shown once, beside the notes and never in them: a figure named here can't become "evidence"
+                feedback = ((f"Your last DECIDE was refused (attempt {len(audit['rejected'])} of {MAX_REJECTED}): {', '.join(bad[:6])} "
+                             f"{'is' if len(bad) == 1 else 'are'} in no tool result. Leave such a figure out, or write the shown figures it comes from right beside it. ")
+                            if bad else f"Your last DECIDE was refused (attempt {len(audit['rejected'])} of {MAX_REJECTED}). ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
                                   "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL a tool first.")
                 continue
