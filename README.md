@@ -374,6 +374,9 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *Actions:* a second reading of the leftover quotes of all 75 development firms, with a new type `CONTRACT_CHANGE`. Of 3,006 distinct actions, those
     without a type went from 929 (31%) to 435 (14%); nearly all of these are not decisions (accounting, regulation, routine sales), and they are
     stored as situation facts. The rules were read on the same firms, so expect a larger share on new ones.
+  - *Wrongly typed actions:* of 300 typed actions read at random, about 15% were only mentioned ("facilities acquired during the prior year", "stores
+    opened for less than 14 months", "consolidated statement of operations") or of another type. `corrected_type` removes or retypes them. In 200 others,
+    read after the correction, about 8% were still wrong, and most of those are corrected too. Only quotes were read, no outcomes.
   - *`DECIDE|<reason>|yes/no`:* the reason comes before the answer, in every arm. A difference between two shown percentages counts as grounded.
   - *Analogical arm:* a profile with blank factors is asked for once more (`PROFILE_VERSION` 5, so all profiles are written again).
 - **Memory while reading filings (December 2026).** A parsed filing holds its whole submission, all XBRL facts and the page, and the

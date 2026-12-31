@@ -12,7 +12,7 @@ from sar_financial_graphrag.agents.shuffle import RoleShuffle
 from sar_financial_graphrag.extraction import profiles
 from sar_financial_graphrag.graph.case_graph import build_case_graph, project_flat
 from sar_financial_graphrag.graph.ladybug_store import default_db_path, read_case_graph, write_run
-from sar_financial_graphrag.graph.taxonomy import ACTION_TYPES, finer_type
+from sar_financial_graphrag.graph.taxonomy import ACTION_TYPES, corrected_type, finer_type
 from sar_financial_graphrag.state import STATE
 
 from .conftest import action, fake_embed, stmt
@@ -129,3 +129,21 @@ def test_analogous_names_an_own_earlier_window():
 def test_similar_decisions_share_a_type(verb, name, quote, kind):
     assert finer_type(verb, name, quote) == kind
     assert kind is None or kind in ACTION_TYPES
+
+
+@pytest.mark.parametrize("kind,name,quote,expected", [
+    ("ACQUISITION", "available-for-sale securities", "purchase of available-for-sale (\u201cAFS\u201d) securities pledged to Fannie Mae", None),
+    ("ACQUISITION", "business ventures", "investigating potential acquisitions and business ventures", None),
+    ("ACQUISITION", "facilities", "facilities acquired during the current or prior year", None),
+    ("ACQUISITION", "Turning Point", "we acquired substantially all of the assets of Turning Point in 2025", "ACQUISITION"),
+    ("LITIGATION", "views on estimated losses", "develop our views on estimated losses in consultation with counsel, assuming litigation strategies", None),
+    ("PRICE_INCREASE", "price increases", "when Inspire Medical Systems, Inc. implement price increases on its products", None),
+    ("PRICE_INCREASE", "price increases", "we implemented price increases when costs rose", "PRICE_INCREASE"),
+    ("CAPACITY_REDUCTION", "bad debt expense", "recorded within other expenses on the condensed consolidated statement of operations", None),
+    ("CAPACITY_EXPANSION", "stores", "we opened 33 stores during fiscal year 2025", "CAPACITY_EXPANSION"),
+    ("CAPACITY_EXPANSION", "borrowing capacity", "reduced the borrowing capacity under the credit agreement", "FINANCING"),
+    ("COST_PROGRAM", "headcount", "increase our headcount and expand administrative personnel", "WORKFORCE_EXPANSION"),
+    ("BUYBACK", "debt repurchase program", "the Board authorized a debt repurchase program", "FINANCING"),
+    ("BUYBACK", "shares", "we repurchased 1.2 million shares", "BUYBACK")])
+def test_a_mention_is_not_an_action_and_the_quote_corrects_the_type(kind, name, quote, expected):
+    assert corrected_type(kind, name, quote) == expected

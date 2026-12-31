@@ -40,7 +40,7 @@ def numeric_silver_standard(case, tol=0.005):
     return right, compared
 
 
-def action_samples(cases, n=20):
+def action_samples(cases, n=40):
     """``n`` different actions spread over the cases, each with the words it was read from, to check by eye."""
     seen = {}
     for c in cases:
@@ -88,7 +88,11 @@ def build_quality_report():
         "numeric_silver_standard": {"right": right, "compared": compared, "precision": right / compared if compared else None},
         "actions": n_act, "other_action_share": actions["OTHER_ACTION"] / n_act if n_act else None,
         "situation_types": dict(states.most_common()), "cases_without_situation_types": len(cases) - len(with_state),
-        "action_types": dict(actions.most_common()), "cases_without_actions": no_action, "action_samples": action_samples(cases),
+        "action_types": dict(actions.most_common()),
+        # a type that nearly every case has links everything to everything
+        "cases_with_action_type": dict(Counter(a for c in cases for a in {t["properties"].get("action_type") for t in c["triples"]
+                                                                         if t["properties"].get("role") == "action"}).most_common()),
+        "cases_without_actions": no_action, "action_samples": action_samples(cases),
     }
     path = write_json("build_quality.json", rep)
     typed = [(k, n) for k, n in actions.most_common(1) if k != "OTHER_ACTION" and n > 0.4 * n_act]

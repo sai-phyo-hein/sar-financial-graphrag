@@ -11,7 +11,7 @@ from collections import Counter
 
 from .. import config as cfg
 from ..cache import cache_get, cache_set
-from ..graph.taxonomy import _ACTION_RX, ACTION_TAXONOMY, classify_action, finer_type
+from ..graph.taxonomy import _ACTION_RX, ACTION_TAXONOMY, classify_action, corrected_type, finer_type
 from ..llm import or_chat
 from ..runtime import log_only, parallel_map
 from ..sec.filings import format_company_metadata
@@ -223,6 +223,7 @@ def checked(triple, chunk_text, filing_year=None, company=""):
             atype = None
         if atype == "OTHER_ACTION":             # a decision of no known kind is no precedent for anything: a situation fact
             atype = finer_type(verb, name, quote)
+        atype = corrected_type(atype, name, quote)
     props = {"role": "action" if atype else "situation", "quote": quote, "chunk_id": p["chunk_id"]}
     if atype:
         props["action_type"] = atype

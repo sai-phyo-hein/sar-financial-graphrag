@@ -102,6 +102,27 @@ _NOT_A_DECISION = re.compile(r"\bauthorized to issue\b|\bequity award|\bstock pu
                              r"|\blease portfolio\b|\bincrease in (?:the |facilit)|\bhave the option\b|\boption to\b"
                              r"|\bauthorized to write\b|\bissued under (?:our|its|the|[\w., ]{3,40}) equity|\bpotentially\b|\btrade agreements\b|\bindemnification agreements\b|\btransfer pricing\b"
                              r"|\bpolicy limits?\b|\bimpairment test", re.I)
+# The keyword is there, but the sentence names no decision of this period: an earlier deal used as a label ("facilities acquired during
+# the prior year", "stores opened for less than 14 months"), a condition, terms of a contract, bookkeeping, or somebody else's act
+_ONLY_MENTIONED = re.compile(
+    r"\bconsolidated (?:\w+ )?statements? of\b|\bin the event\b|\bwhen (?:we|our|[A-Z][\w., ]{2,40}?) (?:increase|implement|raise)s?\b|\b(?:investigating|evaluating|considering|exploring) (?:potential|possible)\b"
+    r"|\bviews? on\b|\bavailable[- ]for[- ]sale\b|\bconvertible into\b|\bstock options\b|\bnegative opinion\b|\bemployment\b"
+    r"|\b(?:facilit(?:y|ies)|stores?|compan(?:y|ies)|business(?:es)?|branches|restaurants|locations|loans|entities|investments?) (?:that were |we )?(?:acquired|opened|closed)(?: \(or \w+\))? (?:during|for|in|within|since|prior|before|after|subsequent|(?:january|february|march|april|may|june|july|august|september|october|november|december)\b)"
+    r"|\b(?:newly|previously|recently|subsequently) (?:acquired|opened|closed)\b|\b(?:the|from|of|by|on|an|with) acquired (?!by\b)|^acquired (?:in-process|IPR|loans|non-)|\bacquisitions? completed\b|\battributable to (?:\w+ ){0,3}acqui"
+    r"|\binvested significantly through\b|\bborrowed funds\b|\b(?:debt|securities|notes) issued by\b(?!.{0,30}\b(?:we|our|us|the company)\b)|\bborrowed as part of\b"
+    r"|\b(?:liens?|guarantee|guarantor|security interests?|patch|collateral)\b.{0,80}\breleased\b|\breleased\b.{0,60}\b(?:liens?|guarantee|patch|collateral|escrow)\b"
+    r"|\btariffs\b.{0,60}\b(?:by|government|administration)\b|\badvising that\b|\bcreation and adoption\b|\bnot at full capacity\b"
+    r"|\bcustomers? had issued\b|\bon borrowed amounts\b|\bfuel price\b|\bexcise tax is\b|\bfiled a stipulation\b|\bmust repay\b|\bfor a key customer\b|\bcustomer program that launched\b"
+    r"|\bwhich programs\b|\binvestment portfolio\b|\b(?:strategically aligned|seek to)\b|\bactivities related to\b|\bcontingent shares\b|\bfinal number of shares\b", re.I)
+# A keyword of one type inside a decision of another
+_RATHER = [(k, re.compile(v, re.I)) for k, v in (
+    ("R_AND_D", r"\blaunch\w*\b.{0,30}\b(?:phase \d|clinical|trial|pharmacokinetic|stud(?:y|ies))\b"),
+    ("COST_PROGRAM", r"\brestructuring (?:program|plan)\b.{0,40}\blaunch|\blaunch\w*\b.{0,40}\brestructuring\b"),
+    ("WORKFORCE_EXPANSION", r"\b(?:increas|expand|grow)\w*\b.{0,60}\bheadcount\b"),
+    ("CAPACITY_REDUCTION", r"\bcut(?:ting)? back\b.{0,50}\bcapacity\b|\breduc\w*\b(?!.{0,30}\b(?:borrowing|settlement)\b).{0,30}\bcapacity\b"),
+    ("FINANCING", r"\bborrowing capacity\b|\b(?:debt|mortgage) repurchase\b|\brepurchase of\b(?!.{0,40}\bshares\b).{0,60}\b(?-i:Notes)\b"),
+    ("MARKET_ENTRY", r"\bexpanded (?:our|its) end markets\b"),
+)]
 ACTION_TYPES = (*ACTION_TAXONOMY, *NEW_TYPES)
 # whole-word starts: "trial" is not in "industrial", "purchase of" not in "repurchase of"
 _ACTION_RX = {k: re.compile(rf"\b(?:{v})", re.I) for k, v in ACTION_TAXONOMY.items()}
@@ -126,6 +147,14 @@ def action_type(raw, predicate, obj_name):
     the text, so no invented type becomes a node."""
     k = re.sub(r"[^A-Z]+", "_", str(raw or "").upper()).strip("_")
     return k if k in ACTION_TYPES or k == "OTHER_ACTION" else classify_action(predicate, obj_name)
+
+
+def corrected_type(kind, obj_name, quote):
+    """``kind`` as the quote supports it: None if the quote only mentions such an action, another type if it says so."""
+    if kind is None or _ONLY_MENTIONED.search(quote or ""):
+        return None
+    text = f"{obj_name} | {quote or ''}"
+    return next((k for k, rx in _RATHER if rx.search(text)), kind)
 
 
 def finer_type(predicate, obj_name, quote):
