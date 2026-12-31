@@ -51,6 +51,10 @@ _agent_only = [p.strip() for p in _env("AGENT_PROVIDER_ONLY", "").split(",") if 
 # strict: a call that no pinned provider can take fails and is retried, it never goes to a dearer one
 AGENT_PROVIDER = ({"only": _agent_only, "allow_fallbacks": False} if _agent_only
                   else (CHAT_PROVIDER if AGENT_MODEL == CHAT_MODEL else None))
+# A model that thinks first: low | medium | high; empty = no thinking setting is sent. Thinking counts as output, for the price and for the
+# limit of a call, so every call of every arm gets AGENT_THINKING_TOKENS on top of what its answer needs.
+AGENT_THINKING = _env("AGENT_THINKING", "").strip().lower()
+AGENT_THINKING_TOKENS = _env_int("AGENT_THINKING_TOKENS", 4000)
 MEASURE_MAX_USD = float(_env("MEASURE_MAX_USD", "10"))   # measure stops here; its answers are kept, so a restart goes on. 0 = no limit
 OPENROUTER_REFERER = _env("OPENROUTER_REFERER", "https://example.org/sar-concept-test")
 OPENROUTER_TITLE = _env("OPENROUTER_TITLE", "SAR H1 concept test")

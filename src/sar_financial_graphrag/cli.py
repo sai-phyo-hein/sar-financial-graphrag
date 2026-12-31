@@ -31,6 +31,8 @@ def _check_settings(cmd):
     """Fail in seconds on anything that would otherwise surface partway through a long run."""
     if cmd != "measure" and "@" not in cfg.EDGAR_IDENTITY:
         raise StopRun("EDGAR_IDENTITY is not set. Put a name and email in .env: EDGAR_IDENTITY=Your Name your@email.com")
+    if cfg.AGENT_THINKING not in ("", "low", "medium", "high"):
+        raise StopRun(f"AGENT_THINKING is {cfg.AGENT_THINKING!r}: use low, medium or high, or leave it empty")
     if cmd != "plan":
         preflight()
 
@@ -66,6 +68,8 @@ def _main(argv=None):
     p_meas = common(sub.add_parser("measure", help="measure a saved build: extraction check, backtest, evaluation, report"))
     p_meas.add_argument("--verify", action="store_true", help="run the LLM-as-judge extraction check")
     p_meas.add_argument("--fullctx", action="store_true", help="also run the full-context arm (expensive)")
+    p_meas.add_argument("--trial", type=int, metavar="N",
+                        help="try AGENT_MODEL on N targets: unanswered forecasts, empty answers and cost, no accuracy")
     p_run = common(sub.add_parser("run", help="build then measure in one go"))
     p_run.add_argument("--stop-after", choices=["plan", "populate", "graph", "predict"])
     p_run.add_argument("--confirmatory", action="store_true", help="as for build")
@@ -109,7 +113,7 @@ def _main(argv=None):
     elif args.cmd == "build":
         run_build(stop_after=args.stop_after)
     elif args.cmd == "measure":
-        run_measure(run_id=args.run_id)
+        run_measure(run_id=args.run_id, trial=args.trial)
     elif args.cmd == "run":
         run_all(stop_after=args.stop_after)
     elif args.cmd == "view":

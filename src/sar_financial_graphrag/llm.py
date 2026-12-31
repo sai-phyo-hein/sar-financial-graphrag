@@ -90,7 +90,7 @@ def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, time
             time.sleep(wait)
     raise OpenRouterUnavailable(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
 
-def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None):
+def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None, thinking=None):
     """One chat completion on an explicit model. Returns (text, finish_reason)."""
     payload = {
         "model": model,
@@ -104,10 +104,14 @@ def chat_model(model, system_prompt, user_message, category, max_tokens=1024, te
     }
     if provider:
         payload["provider"] = provider
+    if thinking:
+        payload["reasoning"] = {"effort": thinking}
+        payload["max_tokens"] += cfg.AGENT_THINKING_TOKENS
     data = openrouter_post("/chat/completions", payload)
-    USAGE.record(category, data.get("usage", {}) or {}, provider=data.get("provider"))
     choice = data["choices"][0]
-    return (choice.get("message") or {}).get("content") or "", choice.get("finish_reason")
+    text = (choice.get("message") or {}).get("content") or ""
+    USAGE.record(category, data.get("usage", {}) or {}, provider=data.get("provider"), empty=not text.strip())
+    return text, choice.get("finish_reason")
 
 def or_chat(system_prompt, user_message, category, max_tokens=4096, temperature=0.0):
     """Chat on CHAT_MODEL with the pinned provider. finish_reason == 'length' means truncated."""
@@ -118,12 +122,13 @@ def or_agent(system_prompt, user_message, category, max_tokens=4096, temperature
     """Chat on AGENT_MODEL, the one model every prediction arm shares. Every answer is kept, so a ``measure`` that was
     stopped goes on where it was and pays only for what is missing. The key holds everything the answer depends on,
     and the arm (``category``): no arm ever reads another arm's answer."""
-    asked = json.dumps([cfg.AGENT_MODEL, cfg.AGENT_PROVIDER, category, system_prompt, user_message, max_tokens, temperature], sort_keys=True)
+    think = [cfg.AGENT_THINKING, cfg.AGENT_THINKING_TOKENS] if cfg.AGENT_THINKING else []      # without it, the key of earlier answers
+    asked = json.dumps([cfg.AGENT_MODEL, cfg.AGENT_PROVIDER, category, system_prompt, user_message, max_tokens, temperature, *think], sort_keys=True)
     key = f"agent_{hashlib.sha256(asked.encode('utf-8')).hexdigest()}"
     hit = cache_get(key)
     if hit is None:
         hit = chat_model(cfg.AGENT_MODEL, system_prompt, user_message, category,
-                         max_tokens=max_tokens, temperature=temperature, provider=cfg.AGENT_PROVIDER)
+                         max_tokens=max_tokens, temperature=temperature, provider=cfg.AGENT_PROVIDER, **({"thinking": cfg.AGENT_THINKING} if think else {}))
         if hit[0].strip():
             cache_set(key, hit)
     return tuple(hit)
@@ -143,6 +148,10 @@ def preflight():
         u = r.get("usage") or {}
         n = (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0)
         price = f", about ${1e6 * u['cost'] / n:.2f} per million tokens" if n and u.get("cost") else ""
+        thinks = (u.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        if thinks and model == cfg.AGENT_MODEL and not cfg.AGENT_THINKING:
+            raise StopRun(f"{model} thinks before it answers, and the thinking would use up the limit of each call. "
+                          "Set AGENT_THINKING=low, medium or high in .env")
         say(f"[check] {model}: OK, served by {r.get('provider') or 'an unnamed provider'}{price}")
     openrouter_post("/embeddings", {"model": cfg.EMBED_MODEL, "input": ["ok"]})
     say(f"[check] {cfg.EMBED_MODEL}: OK")

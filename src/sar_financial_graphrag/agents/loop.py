@@ -492,6 +492,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 # The rejected figures are NOT echoed back: this message is itself summarised into a
                 # note, and echoing them would launder a fabricated number into the notes.
                 bad = unsupported_figures(reason, evidence, notes)
+                audit["rejected"] = audit.get("rejected", 0) + 1
                 pending_result = (("DECIDE rejected: some figures in your reason are NOT in any tool result. Only cite numbers "
                                    "exactly as the tools showed them, or a percentage together with the two figures it comes from. ") if bad else "DECIDE rejected: ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "

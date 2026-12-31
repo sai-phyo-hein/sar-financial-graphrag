@@ -187,16 +187,18 @@ class UsageTracker:
     """Tokens (and cost, when OpenRouter returns it) per call category."""
 
     def __init__(self):
-        self.by_cat = defaultdict(lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost": 0.0})
+        self.by_cat = defaultdict(lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "thinking_tokens": 0, "empty": 0, "cost": 0.0})
         self.providers = defaultdict(float)      # which provider was paid how much
         self._lock = threading.Lock()
 
-    def record(self, category, usage, provider=None):
+    def record(self, category, usage, provider=None, empty=False):
         with self._lock:
             c = self.by_cat[category]
             c["calls"] += 1
             c["prompt_tokens"] += usage.get("prompt_tokens") or 0
             c["completion_tokens"] += usage.get("completion_tokens") or 0
+            c["thinking_tokens"] += (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+            c["empty"] += bool(empty)           # paid for, but no answer: the thinking used up the limit
             if usage.get("cost"):
                 c["cost"] += usage["cost"]
             if provider:

@@ -1,0 +1,80 @@
+"""A thinking model gets room to think in every arm, and is tried without looking at accuracy."""
+import json
+import os
+
+import pytest
+
+from sar_financial_graphrag import build, cli, llm, measure
+from sar_financial_graphrag import config as cfg
+from sar_financial_graphrag.measure.backtest import trial_items
+from sar_financial_graphrag.runtime import USAGE, StopRun
+from sar_financial_graphrag.state import STATE
+
+
+@pytest.fixture
+def posts(monkeypatch, tmp_path):
+    sent = []
+
+    def post(path, payload, **kw):
+        sent.append(payload)
+        text = "" if "nothing" in str(payload.get("messages")) else "NOTE|x"
+        return {"choices": [{"message": {"content": text}, "finish_reason": "stop" if text else "length"}], "provider": "DeepInfra",
+                "usage": {"prompt_tokens": 9, "completion_tokens": 50, "completion_tokens_details": {"reasoning_tokens": 40}, "cost": 0.01}, "data": [1]}
+
+    monkeypatch.setattr(llm, "openrouter_post", post)
+    monkeypatch.setattr(cfg, "CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(cfg, "AGENT_PROVIDER", {"only": ["deepinfra"], "allow_fallbacks": False})
+    USAGE.by_cat.clear()
+    yield sent
+    USAGE.by_cat.clear()
+
+
+def test_thinking_is_sent_with_room_and_has_its_own_saved_answers(posts, monkeypatch):
+    llm.or_agent("s", "u", "agent_sar_graph", max_tokens=320)
+    assert "reasoning" not in posts[0] and posts[0]["max_tokens"] == 320
+    for effort in ("low", "medium", "medium"):
+        monkeypatch.setattr(cfg, "AGENT_THINKING", effort)
+        llm.or_agent("s", "u", "agent_sar_graph", max_tokens=320)
+    assert [p.get("reasoning") for p in posts] == [None, {"effort": "low"}, {"effort": "medium"}] and posts[1]["max_tokens"] == 4320
+    llm.or_agent("s", "nothing", "agent_sar_graph")
+    u = USAGE.as_dict()["agent_sar_graph"]
+    assert u["calls"] == 4 and u["thinking_tokens"] == 160 and u["empty"] == 1
+    llm.or_chat("s", "u", "extract")                       # only the agents think
+    assert "reasoning" not in posts[-1]
+
+
+def test_a_thinking_model_without_the_setting_is_stopped_early(posts, monkeypatch):
+    monkeypatch.setattr(cfg, "AGENT_MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setattr(cfg, "AGENT_THINKING", "")
+    with pytest.raises(StopRun, match="AGENT_THINKING"):
+        llm.preflight()
+    monkeypatch.setattr(cfg, "AGENT_THINKING", "medium")
+    llm.preflight()
+    monkeypatch.setattr(cfg, "AGENT_THINKING", "maximum")
+    with pytest.raises(StopRun, match="use low, medium or high"):
+        cli._check_settings("measure")
+
+
+def test_trial_targets_are_the_same_every_time_and_spread_over_sectors(monkeypatch):
+    items = [(f"{s}{i}", {"ticker": f"{s}{i}"}) for s in "ABCDE" for i in range(12)]
+    monkeypatch.setattr(STATE, "cohorts", {k: k[0] for k, _ in items})
+    picked = [k for k, _ in trial_items(items, 40)]
+    assert picked == [k for k, _ in trial_items(items[::-1], 40)] and len(set(picked)) == 40
+    assert {s: sum(k[0] == s for k in picked) for s in "ABCDE"} == dict.fromkeys("ABCDE", 8)
+
+
+def test_trial_reports_behaviour_and_no_accuracy(world, monkeypatch, capsys):
+    build.build_graph()
+
+    def chat(system, user, category, max_tokens=0):
+        return ("NOTE|" + " ".join(user.split("Tool result:", 1)[1].split())[:300] if "Tool result:" in user
+                else "DECIDE|TGT YoY +12.0% like AAA +10.0% which resolved yes|yes"), "stop"
+
+    monkeypatch.setattr("sar_financial_graphrag.agents.loop.or_agent", chat)
+    monkeypatch.setattr(cfg, "RUN_FULLCTX", False)
+    rep = measure.predict(trial=1)
+    said = capsys.readouterr().out
+    assert rep["forecasts"] == 5 and rep["targets"] and rep["thinking"] == "off"
+    assert "actual=" not in said and "correct" not in json.dumps(rep) and "accuracy" not in json.dumps(rep)
+    files = os.listdir(cfg.run_dir())
+    assert any(f.startswith("trial_") for f in files) and "results.json" not in files

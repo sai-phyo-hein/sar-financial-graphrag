@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import concurrent.futures as futures
 import datetime as dt
+import itertools
 import os
+import random
+import re
 
 from .. import config as cfg
 from ..agents.fullctx import run_fullcontext
@@ -79,7 +82,7 @@ def predict_one_ticker(item, shuffle=None):
             audit = {**audit, "grounded": None, "error": f"{type(e).__name__}: {str(e)[:200]}"}
         preds[agent] = {"decision": decision, "n_calls": ncalls, "notes": notes,
                         "leak_rejections": audit.get("leak_rejections", 0), "leaks": audit.get("leaks", []),
-                        "grounded": audit.get("grounded"), "error": audit.get("error")}
+                        "grounded": audit.get("grounded"), "error": audit.get("error"), "rejected": audit.get("rejected", 0)}
     fullctx_dec = None
     if cfg.RUN_FULLCTX:
         try:
@@ -105,6 +108,7 @@ def predict_one_ticker(item, shuffle=None):
         "leak_rejections": {k: preds[k]["leak_rejections"] for k in preds},
         "leaks": {k: preds[k]["leaks"] for k in preds if preds[k]["leaks"]},
         "grounded": {k: preds[k]["grounded"] for k in preds},
+        "rejected_decisions": {k: preds[k]["rejected"] for k in preds},
         "errors": {k: preds[k]["error"] for k in preds if preds[k]["error"]},
         "notes": {k: preds[k]["notes"] for k in preds},
         "naive_correct": (mc == a) if mc else None,
@@ -123,7 +127,45 @@ def predict_one_ticker(item, shuffle=None):
             f"sar={row['sar_graph']} shuffled={row.get(CONTROL_ARM)} fullctx={row['fullctx']} | view_edges={row['n_edges_in_view']}")
 
 
-def predict():
+def trial_items(items, n, seed=None):
+    """``n`` development targets, drawn at random but the same ones for every model, spread evenly over the sectors."""
+    rng, by_sector = random.Random(cfg.RANDOM_SEED if seed is None else seed), {}
+    for key, cc in sorted(items):
+        by_sector.setdefault(str(STATE.cohorts.get(cc.get("ticker", key))), []).append((key, cc))
+    for group in by_sector.values():
+        rng.shuffle(group)
+    turns = itertools.chain.from_iterable(itertools.zip_longest(*(by_sector[s] for s in sorted(by_sector))))
+    return [it for it in turns if it is not None][:n]
+
+
+def trial_report(rows, arms):
+    """What a model is chosen by: does it answer, from the evidence, and at what price. All arms together, and no accuracy: a model
+    must not be picked because one arm did better with it."""
+    n = len(rows) * len(arms)
+    use = [v for k, v in USAGE.as_dict().items() if k.startswith("agent_")]
+    calls, cost = sum(u["calls"] for u in use), sum(u["cost"] for u in use)
+    rep = {
+        "model": cfg.AGENT_MODEL, "thinking": cfg.AGENT_THINKING or "off", "provider": cfg.AGENT_PROVIDER, "targets": [r["target_id"] for r in rows],
+        "forecasts": n, "unanswered": sum(r.get(a) is None for r in rows for a in arms),
+        "unanswered_after_the_grounding_check": sum(r.get(a) is None and r["grounded"].get(a) is False for r in rows for a in arms),
+        "decisions_sent_back": sum(r["rejected_decisions"].get(a, 0) for r in rows for a in arms), "errors": sum(len(r["errors"]) for r in rows),
+        "calls_paid_now": calls, "empty_answers": sum(u["empty"] for u in use), "output_tokens_per_call": sum(u["completion_tokens"] for u in use) / max(calls, 1),
+        "thinking_tokens_per_call": sum(u["thinking_tokens"] for u in use) / max(calls, 1), "cost_now": cost,
+        "cost_of_all_targets": cost / max(len(rows), 1) * len(STATE.current_cases)}
+    name = f"trial_{re.sub(r'[^A-Za-z0-9.-]+', '_', cfg.AGENT_MODEL)}_{rep['thinking']}.json"
+    path = write_json(name, rep)
+    say(f"\n[trial] {rep['model']}, thinking {rep['thinking']}: {len(rows)} targets x {len(arms)} arms\n"
+        f"  unanswered           {rep['unanswered']}/{n} ({rep['unanswered'] / max(n, 1):.1%}), {rep['unanswered_after_the_grounding_check']} of them after the grounding check\n"
+        f"  decisions sent back  {rep['decisions_sent_back']}\n"
+        f"  empty answers        {rep['empty_answers']} of {calls} calls\n"
+        f"  output per call      {rep['output_tokens_per_call']:.0f} tokens, {rep['thinking_tokens_per_call']:.0f} of them thinking\n"
+        f"  cost                 ${cost:.2f} now, about ${rep['cost_of_all_targets']:.2f} for all {len(STATE.current_cases)} targets\n"
+        f"  (accuracy is left out on purpose; answers reused from an earlier run cost nothing and are not in the last three lines)\n  saved to {path}")
+    return rep
+
+
+def predict(trial=None):
+    """``trial``: ask only that many targets and report how the model behaves, not how well any arm forecasts."""
     if not STATE.current_cases or STATE.unified_graph is None:
         raise RuntimeError("Nothing to predict: run populate and build_graph first (the cache makes a re-run cheap).")
     STATE.majority_class, STATE.base_rate = majority_baseline(
@@ -131,7 +173,7 @@ def predict():
     say(f"[baseline] majority class from historical cases: {STATE.majority_class!r} (base rate {STATE.base_rate:.2f})"
         if STATE.majority_class else "[baseline] no historical outcomes -- majority-class baseline unavailable")
     STATE.rows.clear()
-    items = list(STATE.current_cases.items())
+    items = trial_items(STATE.current_cases.items(), trial) if trial else list(STATE.current_cases.items())
     n_firms = len({cc.get("ticker", k) for k, cc in items})
     shuffle = RoleShuffle() if cfg.RUN_SHUFFLED_ROLES else None   # one draw for the whole run
     if cfg.AGENT_PROVIDER is None:
@@ -139,13 +181,14 @@ def predict():
                       "7x. Set AGENT_PROVIDER_ONLY in .env, for example AGENT_PROVIDER_ONLY=deepinfra/turbo")
     if not (STATE.case_graph or {}).get("typed_situations"):
         raise StopRun("this build has no situation types in its graph: run `sar-graphrag build` once more (the extraction is saved)")
-    say(f"[agents] {cfg.AGENT_MODEL}, only on {', '.join(cfg.AGENT_PROVIDER['only'])}; stops at ${cfg.MEASURE_MAX_USD:.2f} (MEASURE_MAX_USD)")
+    say(f"[agents] {cfg.AGENT_MODEL}{f', thinking {cfg.AGENT_THINKING}' if cfg.AGENT_THINKING else ''}, only on {', '.join(cfg.AGENT_PROVIDER['only'])}; stops at ${cfg.MEASURE_MAX_USD:.2f} (MEASURE_MAX_USD)")
     with Stage(f"Predicting {len(items)} target(s) from {n_firms} firm(s) x {len(arm_names())} agents (cap {cfg.AGENT_MAX_TOOL_CALLS} calls each)", total=len(items)) as st:
         with futures.ThreadPoolExecutor(max_workers=cfg.MAX_PREDICT_WORKERS) as ex:
             futs = {ex.submit(predict_one_ticker, it, shuffle): it[0] for it in items}
             try:
                 for f in futures.as_completed(futs):
-                    st.step(f"{f.result()} | ${USAGE.cost():.2f} so far")
+                    f.result()
+                    st.step(f"{futs[f] if trial else f.result()} | ${USAGE.cost():.2f} so far")
                     if 0 < cfg.MEASURE_MAX_USD <= USAGE.cost():
                         raise StopRun(f"measure has cost ${USAGE.cost():.2f}, the limit MEASURE_MAX_USD. Run it again to go on from here")
             except BaseException:   # keep what has been paid for, and stop paying for the rest
@@ -158,6 +201,8 @@ def predict():
                 raise
     STATE.rows.sort(key=lambda r: r["target_id"])   # threads finish in any order
     rows = STATE.rows
+    if trial:
+        return trial_report(rows, arm_names())
     acc = {k: accuracy_counts(rows, k) for k in ("naive_correct", "trend_rule_correct", "plaintext_correct", "analogical_correct", "simple_correct",
                                                  "sar_correct", "shuffled_correct", "fullctx_correct")}
     STATE.summary = {
@@ -174,7 +219,7 @@ def predict():
         "n_firms": len({r["ticker"] for r in rows}),
         "independence_note": independence_note(rows),
         "leak_rejections": {a: sum(r.get("leak_rejections", {}).get(a, 0) for r in rows) for a in arm_names()},
-        "models": {"extraction": cfg.CHAT_MODEL, "agents": cfg.AGENT_MODEL, "embedding": cfg.EMBED_MODEL,
+        "models": {"extraction": cfg.CHAT_MODEL, "agents": cfg.AGENT_MODEL, "thinking": cfg.AGENT_THINKING or "off", "embedding": cfg.EMBED_MODEL,
                    "prediction_cutoff": str(cfg.PREDICTION_MODEL_CUTOFF)},
         "usage": USAGE.as_dict(),
     }
