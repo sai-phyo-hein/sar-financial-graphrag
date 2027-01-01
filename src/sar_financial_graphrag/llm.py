@@ -128,7 +128,7 @@ def openrouter_post(path, payload, max_retries=8, base_wait=2, max_wait=60, time
             attempt += 1
     raise OpenRouterUnavailable(f"OpenRouter {path} failed after {max_retries} transient attempts: {last_err}")
 
-def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None, thinking=None):
+def chat_model(model, system_prompt, user_message, category, max_tokens=1024, temperature=0.0, provider=None, thinking=None, thinking_tokens=None):
     """One chat completion on an explicit model. Returns (text, finish_reason)."""
     payload = {
         "model": model,
@@ -144,7 +144,7 @@ def chat_model(model, system_prompt, user_message, category, max_tokens=1024, te
         payload["provider"] = provider
     if thinking:
         payload["reasoning"] = {"effort": thinking}
-        payload["max_tokens"] += cfg.AGENT_THINKING_TOKENS
+        payload["max_tokens"] += cfg.AGENT_THINKING_TOKENS if thinking_tokens is None else thinking_tokens
     data = openrouter_post("/chat/completions", payload)
     choice = data["choices"][0]
     text = (choice.get("message") or {}).get("content") or ""
@@ -171,10 +171,25 @@ def or_agent(system_prompt, user_message, category, max_tokens=4096, temperature
             cache_set(key, hit)
     return tuple(hit)
 
-def or_judge(system_prompt, user_message, category="judge", max_tokens=1024):
-    """Chat on JUDGE_MODEL (no provider pin). Returns the text only."""
-    text, _ = chat_model(cfg.JUDGE_MODEL, system_prompt, user_message, category, max_tokens=max_tokens)
-    return text
+def or_judge(system_prompt, user_message, model, category="judge", max_tokens=1024):
+    """Chat on one of JUDGE_MODELS (no provider pin). Returns the text only; a verdict is kept, so a stopped check goes on."""
+    asked = json.dumps([model, cfg.JUDGE_THINKING, category, system_prompt, user_message, max_tokens])
+    key = f"judge_{hashlib.sha256(asked.encode('utf-8')).hexdigest()}"
+    hit = cache_get(key)
+    if hit is None:
+        hit, finish = chat_model(model, system_prompt, user_message, category, max_tokens=max_tokens,
+                                 thinking=cfg.JUDGE_THINKING or None, thinking_tokens=cfg.JUDGE_THINKING_TOKENS)
+        if hit.strip() and finish != "length":
+            cache_set(key, hit)
+    return hit
+
+
+def preflight_judges():
+    """One tiny call to each judge: a retired model shows up at once."""
+    for model in cfg.JUDGE_MODELS:
+        r = openrouter_post("/chat/completions", {"model": model, "messages": [{"role": "user", "content": "Reply with OK."}], "max_tokens": 1024,
+                                                  "usage": {"include": True}})
+        say(f"[check] judge {model}: OK, served by {r.get('provider') or 'an unnamed provider'}")
 
 def preflight():
     """One tiny call to each model a run needs, so a bad key, an empty account or a retired model shows up

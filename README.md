@@ -330,6 +330,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
     prompt brought the same line until the loop ended (13 of the 27 unanswered forecasts of the development run). A decision refused when no call is left
     can be rewritten as well, up to three refusals in all. An empty sector filter no longer reads as "no cases exist". An agent can still give no answer:
     when its reason fails the grounding check three times or it abstains. Such a forecast counts as wrong, in every arm.
+  - *Two judges:* `sar-graphrag verify` lets two AI models from different makers check the same sample of extracted facts against the filing text:
+    is the fact there, is its role and action type right, and how much of a chunk was captured. It reports each judge, their raw agreement and Cohen's
+    kappa, and writes `verification.json` and every verdict to `verification_items.json`. Run it before reading any forecast; `--trial 20` shows
+    the price. The earlier single judge, GPT-5, is retired on February 9, 2027, and Gemini 2.5 Pro is no longer served.
   - *Rate limits:* a call refused with 429 is asked again for up to `RATE_LIMIT_PATIENCE_SECS` (1800) before the run stops, and the log says who
     refused it. `MAX_PREDICT_WORKERS` sets how many targets are forecast at once; it changes neither the prompts nor the price.
 - **Action types after the full build (December 2026, before any confirmatory run).** 47% of the 4,759 different actions of the 75-firm build

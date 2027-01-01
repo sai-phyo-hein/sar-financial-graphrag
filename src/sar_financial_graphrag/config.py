@@ -63,8 +63,11 @@ OPENROUTER_TITLE = _env("OPENROUTER_TITLE", "SAR H1 concept test")
 EXTRACT_MAX_TOKENS_START = _env_int("EXTRACT_MAX_TOKENS_START", 4096)
 EXTRACT_MAX_TOKENS_CEILING = _env_int("EXTRACT_MAX_TOKENS_CEILING", 32000)
 
-# LLM-as-judge for graph verification: must be stronger than CHAT_MODEL (no self-grading).
-JUDGE_MODEL = _env("JUDGE_MODEL", "openai/gpt-5")
+# The two judges of the graph verification: stronger than CHAT_MODEL, and from two makers that made neither the extraction
+# model (Meta) nor the agent model (OpenAI), so that no model family grades itself.
+JUDGE_MODELS = [m.strip() for m in _env("JUDGE_MODELS", "google/gemini-4-hydrogen,anthropic/claude-sonnet-5.6").split(",") if m.strip()]
+JUDGE_THINKING = _env("JUDGE_THINKING", "low").strip().lower()
+JUDGE_THINKING_TOKENS = _env_int("JUDGE_THINKING_TOKENS", 4000)
 RUN_VERIFY = _env_bool("RUN_VERIFY", False)
 
 # Secondary control arm: the SAR arm with situation/action assigned at random (agents/shuffle.py).

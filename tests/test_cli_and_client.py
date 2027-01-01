@@ -11,7 +11,7 @@ from sar_financial_graphrag.graph.case_graph import build_case_graph
 from sar_financial_graphrag.state import STATE
 
 
-@pytest.mark.parametrize("cmd", ["plan", "build", "measure", "run", "draw-study-firms", "restore-cache", "ladybug-query"])
+@pytest.mark.parametrize("cmd", ["plan", "build", "measure", "verify", "run", "draw-study-firms", "restore-cache", "ladybug-query"])
 def test_every_command_parses(cmd):
     with pytest.raises(SystemExit) as e:
         cli.main([cmd, "--help"])
@@ -28,8 +28,8 @@ def test_chat_and_judge_send_max_tokens_and_survive_null_content(monkeypatch):
 
     monkeypatch.setattr(llm, "openrouter_post", post)
     assert llm.or_chat("s", "u", category="t", max_tokens=77) == ("", "length")
-    assert llm.or_judge("s", "u", category="t", max_tokens=88) == ""
-    assert [p["max_tokens"] for p in sent] == [77, 88]
+    assert llm.or_judge("s", "u", "m", category="t", max_tokens=88) == ""
+    assert [p["max_tokens"] for p in sent] == [77, 88 + cfg.JUDGE_THINKING_TOKENS]
 
 
 def test_checkpoint_exports_cases_triples_and_registry(world):

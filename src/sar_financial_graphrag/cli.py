@@ -8,7 +8,7 @@ from . import config as cfg
 from .build import plan, run_build
 from .checkpoint import restore_cache_from_hf
 from .graph.ladybug_store import connect, resolved_precedents
-from .llm import preflight
+from .llm import preflight, preflight_judges
 from .measure import run_measure
 from .pipeline import run_all
 from .runtime import StopRun, warn
@@ -70,6 +70,9 @@ def _main(argv=None):
     p_meas.add_argument("--fullctx", action="store_true", help="also run the full-context arm (expensive)")
     p_meas.add_argument("--trial", type=int, metavar="N",
                         help="try AGENT_MODEL on N targets: unanswered forecasts, empty answers and cost, no accuracy")
+    p_ver = sub.add_parser("verify", help="two AI judges check a sample of the extracted facts of a saved build; no forecast is made or read")
+    p_ver.add_argument("--run-id", help="the build to check (default: the newest)")
+    p_ver.add_argument("--trial", type=int, metavar="N", help="only N facts of the same sample, to see what the full check costs")
     p_run = common(sub.add_parser("run", help="build then measure in one go"))
     p_run.add_argument("--stop-after", choices=["plan", "populate", "graph", "predict"])
     p_run.add_argument("--confirmatory", action="store_true", help="as for build")
@@ -114,6 +117,12 @@ def _main(argv=None):
         run_build(stop_after=args.stop_after)
     elif args.cmd == "measure":
         run_measure(run_id=args.run_id, trial=args.trial)
+    elif args.cmd == "verify":
+        from .build.bundle import load_build
+        from .measure import verify
+        preflight_judges()
+        load_build(args.run_id)
+        verify(trial=args.trial)
     elif args.cmd == "run":
         run_all(stop_after=args.stop_after)
     elif args.cmd == "view":

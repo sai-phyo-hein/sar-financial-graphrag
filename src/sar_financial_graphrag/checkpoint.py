@@ -97,8 +97,6 @@ def snapshot_artifacts(stage, out):
             tar.add(cfg.CACHE_DIR, arcname="concept_cache")
     if stage in _BUILD_STAGES:   # measuring changes none of this, and the graph snapshot has it
         _dump_build(out)
-    if STATE.verify_report:
-        _dump(out, "verification.json", STATE.verify_report)
     for name, path in STATE.artifacts.items():
         if path and os.path.exists(path) and os.path.isfile(path):
             shutil.copy(path, os.path.join(out, name))
