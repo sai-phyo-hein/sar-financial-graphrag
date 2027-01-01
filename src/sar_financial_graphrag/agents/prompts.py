@@ -66,19 +66,23 @@ SAR_ROLE_GUIDANCE = (
 )
 
 
-def period_text(annual):
-    return "the target fiscal year (its 10-K reports the full year, not the last quarter)" if annual else "the target quarter"
+def period_text(annual, period=None):
+    when = f"{period.partition('ending ')[1]}{period.partition('ending ')[2]}, not reported yet" if period else ""
+    if annual:
+        return f"the target fiscal year ({when + '; ' if when else ''}its 10-K reports the full year, not the last quarter)"
+    return "the target quarter" + (f" ({when})" if when else "")
 
 
-def agent_system_prompt(kind, ticker=None, question=None, annual=False):
+def agent_system_prompt(kind, ticker=None, question=None, annual=False, period=None):
     """kind: plaintext | analogical | simple | sar. With ``ticker`` the {TICKER} placeholder is filled. ``question``: the
-    target's question in numbers (``question.question_line``), the same text in every arm. ``annual``: the outcome is a full year."""
+    target's question in numbers (``question.question_line``), the same text in every arm. ``annual``: the outcome is a full year.
+    ``period``: the one to forecast (``question.outcome_period``)."""
     header = (
         "You are a financial forecasting agent predicting company {TICKER}.\n"
         "QUESTION: will {TICKER}'s revenue for {PERIOD} beat its own recent trend --\n"
         "is the drift-adjusted year-over-year change positive (yes) or not (no)? That is: will its\n"
         "year-over-year change be larger than the change of the same period one year earlier, the\n"
-        "CHANGE TO BEAT?\n"
+        "CHANGE TO BEAT? The period of the change to beat is already reported; it is NOT the one you forecast.\n"
         + (f"{{TICKER}} {question}\n\n" if question else "\n") +
         "You stand at T-1: everything filed on or before T-1 is visible, nothing after.\n\n"
         "HOW TO WORK:\n"
@@ -95,7 +99,7 @@ def agent_system_prompt(kind, ticker=None, question=None, annual=False):
     if kind == "sar":
         parts.append(SAR_ROLE_GUIDANCE)
     out = "".join(parts)
-    out = out.replace("{PERIOD}", period_text(annual))
+    out = out.replace("{PERIOD}", period_text(annual, period))
     return out.replace("{TICKER}", str(ticker)) if ticker is not None else out
 
 

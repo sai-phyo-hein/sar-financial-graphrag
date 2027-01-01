@@ -15,7 +15,7 @@ from ..state import STATE
 from ..store import find_case
 from ..utils import as_date, fmt_val
 from .cards import canon_metric, case_card, is_date_label, is_revenue_like, metric_rows, yoy
-from .question import case_question, question_line, target_question
+from .question import case_question, outcome_period, question_line, target_question
 from .retrieval import case_header, ladybug_db, retrieve_precedent_cases, retrieve_text_precedents, target_case
 
 
@@ -148,7 +148,8 @@ def tool_precedent_chunks(query, query_ticker, query_situation_date, k_cases=Non
         sd = as_date(c["situation_date"])
         ranked = rank_case_chunks(c["ticker"], sd, qv, per_case)
         own = " (target's own earlier window)" if c["ticker"] == query_ticker else ""
-        lines.append(f"--- {c['ticker']}{own} | filed {sd} | similarity={sim:.2f} | OUTCOME = {c['result']}")
+        about = outcome_period(case_question(c))           # what the label means, not a figure: the other arms' cases say it too
+        lines.append(f"--- {c['ticker']}{own} | filed {sd} | similarity={sim:.2f} | OUTCOME = {c['result']}" + (f" (about the {about})" if about else ""))
         if not ranked:
             lines.append("    (no stored text for this case)")
         for ch in ranked:

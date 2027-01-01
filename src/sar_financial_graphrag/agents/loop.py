@@ -39,7 +39,7 @@ from .cards import YEAR_RE
 from .case_tools import tool_compare, tool_precedent_cases, tool_precedent_chunks, tool_situation
 from .explore import tool_get_chunks, tool_neighbors, tool_path, tool_precedent_metrics, tool_precedents, tool_scan_entities
 from .prompts import agent_system_prompt
-from .question import question_line, target_question
+from .question import outcome_period, question_line, target_question
 from .shuffle import RoleShuffle
 
 SEEDED = {
@@ -442,9 +442,11 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
     audit["grounded"] = None
     agent_cfg = AGENT_CONFIGS[agent_name]
     shuffle = (shuffle or RoleShuffle()) if agent_cfg.get("shuffle_roles") else None
-    question = question_line(target_question(query_ticker, query_situation_date, get_target(query_ticker, query_situation_date)))
+    asked = target_question(query_ticker, query_situation_date, get_target(query_ticker, query_situation_date))
+    question = question_line(asked)
     form = (find_case(query_ticker, query_situation_date) or {}).get("result_form") or ""
-    sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker, question=question, annual=form.upper().startswith("10-K"))
+    sys_prompt = agent_system_prompt(agent_cfg["kind"], ticker=query_ticker, question=question, annual=form.upper().startswith("10-K"),
+                                     period=outcome_period(asked))
     max_calls = cfg.AGENT_MAX_TOOL_CALLS
     notes, n_calls, seen, repeat_streak = [], 0, {}, 0
     evidence = [question]   # what the agent was really shown (the question, then tool output); decisions are checked against this

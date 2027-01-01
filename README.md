@@ -322,6 +322,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
   - *`get_chunks`* shows a passage once. It was repeated for every case that holds the filing, which could fill the whole answer.
   - *A plain rise* in borrowings, loans or deposits is a result, not a financing decision.
   - `MAX_TEXT_WORKERS` (4) sets how many calls run at once within one filing, for each of the `MAX_POPULATE_WORKERS` firms.
+  - *The period to forecast (setup 4, January 2027, after the development run on the first 75 firms).* The question named the quarter to beat but not
+    the one to forecast. In 8% of the forecasts, in all arms, the model compared the quarter to beat with itself ("exactly the change to beat, so not
+    larger"). Every arm is now told both periods, and the cases of the text arm say which period their outcome is about. `measure --trial` counts
+    this misreading. It was found by reading reasons of all arms, and the difference between the arms played no part.
   - *Rate limits:* a call refused with 429 is asked again for up to `RATE_LIMIT_PATIENCE_SECS` (1800) before the run stops, and the log says who
     refused it. `MAX_PREDICT_WORKERS` sets how many targets are forecast at once; it changes neither the prompts nor the price.
 - **Action types after the full build (December 2026, before any confirmatory run).** 47% of the 4,759 different actions of the 75-firm build

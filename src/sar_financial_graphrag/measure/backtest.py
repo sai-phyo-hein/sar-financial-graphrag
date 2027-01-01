@@ -33,8 +33,8 @@ from .evaluation import accuracy_counts, evaluate, independence_note, majority_b
 ARM_NAMES = ("plaintext", "analogical", "simple_graph", "sar_graph")
 # 1: the first run over the study's 300 targets. 2: after its results were read, so a run with it is a follow-up test and is
 # not the same test. 3: the text arm searches text only, situations are typed nodes, the graph arms see links and paths, and the
-# reason comes before the answer (README, "Third setup"). For development on the first 75 firms.
-SETUP = 3
+# reason comes before the answer (README, "Third setup"). 4: the question names the period to forecast. For development on the first 75 firms.
+SETUP = 4
 CONTROL_ARM = "shuffled_graph"   # secondary: not part of H or of the ladder
 
 
@@ -138,6 +138,16 @@ def trial_items(items, n, seed=None):
     return [it for it in turns if it is not None][:n]
 
 
+# "the change is exactly the change to beat, so it is not larger": the quarter to beat was taken for the one to forecast
+_BAR_AS_ANSWER = re.compile(r"exactly (?:match|the change|equal|at|\+|-|\$)|equals? (?:to )?the (?:required )?change|essentially equal|identical to the change"
+                            r"|(?:same as|match(?:es|ing)) the change.to.beat", re.I)
+
+
+def bar_taken_for_the_answer(rows, arms):
+    """Forecasts, over all arms, whose reason compares the change to beat with itself."""
+    return sum(bool(_BAR_AS_ANSWER.search(r["notes"][a][-1])) for r in rows for a in arms if r.get(a) is not None and r["notes"].get(a))
+
+
 def trial_report(rows, arms):
     """What a model is chosen by: does it answer, from the evidence, and at what price. All arms together, and no accuracy: a model
     must not be picked because one arm did better with it."""
@@ -149,7 +159,7 @@ def trial_report(rows, arms):
         "model": cfg.AGENT_MODEL, "thinking": cfg.AGENT_THINKING or "off", "provider": cfg.AGENT_PROVIDER, "targets": [r["target_id"] for r in rows],
         "forecasts": n, "unanswered": sum(r.get(a) is None for r in rows for a in arms),
         "unanswered_after_the_grounding_check": sum(r.get(a) is None and r["grounded"].get(a) is False for r in rows for a in arms),
-        "decisions_sent_back": len(sent_back), "decided_only_at_the_limit": sum(r["forced"].get(a, False) for r in rows for a in arms),
+        "bar_taken_for_the_answer": bar_taken_for_the_answer(rows, arms), "decisions_sent_back": len(sent_back), "decided_only_at_the_limit": sum(r["forced"].get(a, False) for r in rows for a in arms),
         "tool_calls_per_forecast": sum(r["calls"].get(a, 0) for r in rows for a in arms) / max(n, 1), "errors": sum(len(r["errors"]) for r in rows),
         "calls_paid_now": calls, "empty_answers": sum(u["empty"] for u in use), "output_tokens_per_call": sum(u["completion_tokens"] for u in use) / max(calls, 1),
         "thinking_tokens_per_call": sum(u["thinking_tokens"] for u in use) / max(calls, 1), "cost_now": cost,
@@ -160,6 +170,7 @@ def trial_report(rows, arms):
     path = write_json(name, rep)
     say(f"\n[trial] {rep['model']}, thinking {rep['thinking']}: {len(rows)} targets x {len(arms)} arms\n"
         f"  unanswered           {rep['unanswered']}/{n} ({rep['unanswered'] / max(n, 1):.1%}), {rep['unanswered_after_the_grounding_check']} of them after the grounding check\n"
+        f"  misread question     {rep['bar_taken_for_the_answer']} compare the change to beat with itself\n"
         f"  decisions sent back  {rep['decisions_sent_back']}\n"
         f"  tool calls           {rep['tool_calls_per_forecast']:.1f} per forecast; {rep['decided_only_at_the_limit']} decided only when no call was left\n"
         f"  empty answers        {rep['empty_answers']} of {calls} calls\n"

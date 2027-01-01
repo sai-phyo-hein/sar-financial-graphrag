@@ -101,7 +101,8 @@ def test_every_arm_gets_the_same_question(scored, monkeypatch):
         system = chat.prompts[0][0]
         asked[arm] = system[system.index("QUESTION:"):system.index("You stand at")]
     assert len(set(asked.values())) == 1 and "change to beat +10.00M (+10.0%)" in asked["plaintext"]
-    assert "the target quarter" in asked["plaintext"]
+    assert "the target quarter (ending about 2025-09, not reported yet)" in asked["plaintext"]
+    assert "the outcome is about the quarter ending about 2025-09" in asked["plaintext"]
 
 
 def test_q4_targets_are_asked_about_the_full_year():
@@ -109,6 +110,23 @@ def test_q4_targets_are_asked_about_the_full_year():
     for kind in ("plaintext", "analogical", "simple", "sar"):
         text = agent_system_prompt(kind, "TGT", "REVENUE", annual=True)
         assert "target quarter" not in text and text.count("target fiscal year") == 2 and "{" not in text
+
+
+def test_the_period_to_forecast_is_named_without_its_result():
+    from sar_financial_graphrag.agents.loop import future_dates
+    from sar_financial_graphrag.agents.question import outcome_period
+    q = revenue_question(Q3_TARGET, annual=False)
+    assert outcome_period(q) == "quarter ending about 2025-09" and outcome_period(None) is None
+    assert future_dates(question_line(q), date(2025, 8, 1)) == []                 # a calendar month, no dated fact
+    year = [fact(REV, 460e6, 400e6, "2024-12-31", "annual"), fact(REV, 125e6, 110e6, "2025-09-30")]
+    assert outcome_period(revenue_question(year, annual=True)) == "fiscal year ending about 2025-12"
+
+
+def test_a_trial_counts_misread_questions():
+    from sar_financial_graphrag.measure.backtest import bar_taken_for_the_answer
+    row = {"a": "no", "b": "no", "c": None, "notes": {"a": ["x", "DECISION: no -- -73.61 M, exactly matching the change-to-beat and therefore not larger"],
+                                                       "b": ["DECISION: no -- the latest change is below the change to beat"], "c": ["exactly the change"]}}
+    assert bar_taken_for_the_answer([row], ("a", "b", "c")) == 1
 
 
 def test_compare_understands_made_up_names(scored):

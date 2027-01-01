@@ -93,15 +93,25 @@ def _fmt(ch):
     return f"{'-' if ch['delta'] < 0 else '+'}{size}" + (f" ({ch['pct']:+.1f}%)" if ch["pct"] is not None else "")
 
 
+def outcome_period(q):
+    """"quarter ending about 2025-09": the period the outcome is about, one year after the one to beat. Known at T-1 from
+    the calendar. "About", because a fiscal quarter can end a few days into the next month."""
+    if q is None:
+        return None
+    d = q["base_end"]
+    return f"{'fiscal year' if q['annual'] else 'quarter'} ending about {d.year + 1}-{d.month:02d}"
+
+
 def question_line(q):
-    """One line, the same in every arm: the change to beat and the changes reported since."""
+    """One line, the same in every arm: the change to beat, the period the outcome is about, and the changes reported since.
+    Without the period, models took the quarter to beat for the one to forecast ("exactly the change to beat, so not larger")."""
     if q is None:
         return "REVENUE: the change to beat is not in the statements"
     name = q["concept"] + ("" if q["family"] == "revenue" else f" ({q['family']}, the revenue measure used for a bank without a total line)")
     span = "fiscal year" if q["annual"] else "quarter"
     b = q["bar"]
     line = (f"REVENUE [{name}]: change to beat {_fmt(b)} = {span} ended {q['base_end'].isoformat()[:7]}, "
-            f"{fmt_val(b['value'])} against {fmt_val(b['prior'])} a year earlier")
+            f"{fmt_val(b['value'])} against {fmt_val(b['prior'])} a year earlier; the outcome is about the {outcome_period(q)}, one year after it")
     since = "; ".join(f"quarter ended {d.isoformat()[:7]} {_fmt(ch)}" for d, ch in q["since"].items())
     return line + (f" | year-over-year changes reported since: {since}" if since else " | no later year-over-year change reported")
 
