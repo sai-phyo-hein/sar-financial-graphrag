@@ -326,6 +326,10 @@ Behaviour is kept, including all prompts (checked byte-for-byte against the note
     the one to forecast. In 8% of the forecasts, in all arms, the model compared the quarter to beat with itself ("exactly the change to beat, so not
     larger"). Every arm is now told both periods, and the cases of the text arm say which period their outcome is about. `measure --trial` counts
     this misreading. It was found by reading reasons of all arms, and the difference between the arms played no part.
+  - *Fewer unanswered forecasts (setup 4).* An answer that is neither a call nor a decision is answered with what was wrong with it; before, the same
+    prompt brought the same line until the loop ended (13 of the 27 unanswered forecasts of the development run). A decision refused when no call is left
+    can be rewritten as well, up to three refusals in all. An empty sector filter no longer reads as "no cases exist". An agent can still give no answer:
+    when its reason fails the grounding check three times or it abstains. Such a forecast counts as wrong, in every arm.
   - *Rate limits:* a call refused with 429 is asked again for up to `RATE_LIMIT_PATIENCE_SECS` (1800) before the run stops, and the log says who
     refused it. `MAX_PREDICT_WORKERS` sets how many targets are forecast at once; it changes neither the prompts nor the price.
 - **Action types after the full build (December 2026, before any confirmatory run).** 47% of the 4,759 different actions of the 75-firm build

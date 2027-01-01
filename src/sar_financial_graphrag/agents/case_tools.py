@@ -38,7 +38,8 @@ def tool_precedent_cases(query_ticker, query_situation_date, strip_roles, k=None
         state["precedents"] = hits
     if not hits:
         return ("No resolved case is public before T-1" + (f" in sector '{sector}'" if sector else "")
-                + ". Drop the sector filter; if still empty the precedent pool is empty for this target.")
+                + (". Only this filter is empty: the cases in your notes stay valid, and a call without sector= finds cases in every sector."
+                   if sector else "."))
     tally = Counter(c["result"] for _, c in hits)
     lines = [f"{len(hits)} most similar resolved cases (outcome public by T-1): yes={tally.get('yes', 0)} no={tally.get('no', 0)}"]
     for sim, c in hits:

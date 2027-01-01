@@ -493,7 +493,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
             raise RuntimeError(f"seeded tool {t} failed for {query_ticker}: {r[:200]}")
         pending.append(f"(auto-run: CALL|{t}|{';'.join(f'{k}={v}' for k, v in kv.items()).replace('{TICKER}', query_ticker)})\n" + r)
     pending_result = pending.pop(0) if pending else None
-    feedback = ""
+    feedback, unreadable = "", 0
 
     for _turn in range(max_calls * 3 + 8):
         notes_block = "YOUR NOTES SO FAR:\n" + ("\n".join(f"- {n}" for n in notes) if notes else "(none yet)")
@@ -509,7 +509,7 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
             continue
 
         prec_tickers = list(seen_precedents)
-        force = n_calls >= max_calls or repeat_streak >= cfg.AGENT_MAX_REPEATS
+        force = n_calls >= max_calls or repeat_streak >= cfg.AGENT_MAX_REPEATS or unreadable >= MAX_REJECTED - 1
         if force:
             audit["forced"] = True
             user = (f"{notes_block}\n\nNo more calls. From the notes, emit DECIDE|<reason>|yes or DECIDE|<reason>|no, "
@@ -544,11 +544,6 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                 # proposal, "Hallucination Control": a decision that fails the check is an abstention
                 # (unless a later attempt in this run passes)
                 audit["grounded"] = False
-                if force:
-                    bad = unsupported_figures(reason, evidence, notes)
-                    why = f"figures not in the evidence: {', '.join(bad[:6])}" if bad else "no figure or precedent cited"
-                    notes.append(f"DECISION: abstain (wanted {d}; {why}) -- {reason}")
-                    return None, notes, n_calls
                 # The rejected figures are NOT echoed back: this message is itself summarised into a
                 # note, and echoing them would launder a fabricated number into the notes.
                 bad = unsupported_figures(reason, evidence, notes)
@@ -561,19 +556,19 @@ def run_agent(agent_name, view, query_ticker, query_situation_date, category, ch
                              f"{'is' if len(bad) == 1 else 'are'} in no tool result. Leave such a figure out, or write the shown figures it comes from right beside it. ")
                             if bad else f"Your last DECIDE was refused (attempt {len(audit['rejected'])} of {MAX_REJECTED}). ") + \
                                  (f"The reason must cite {query_ticker}'s numbers AND name a precedent ticker with its outcome "
-                                  "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line, or CALL a tool first.")
+                                  "(e.g. 'MGEE 2024 YoY +5% resolved yes'). Rewrite the DECIDE line" + ("." if force else ", or CALL a tool first."))
                 continue
         if line and line.startswith("CALL|") and not force:
             tool_name, _, argstr = line[len("CALL|"):].partition("|")
             pending_result = _call(tool_name.strip(), parse_kv(argstr))
             continue
-        if force:
-            d = parse_decision(resp)
-            if d is not None:
-                audit["grounded"] = False
-                notes.append(f"DECISION: abstain (wanted {d}, but gave no checkable reason)")
-                return None, notes, n_calls
-            notes.append("DECISION: abstain (no parseable decision at cap)")
+        # neither a call nor a decision: at temperature 0 the same prompt brings the same line, so say what is wrong with it
+        unreadable += 1
+        audit["unreadable"] = unreadable
+        if unreadable >= MAX_REJECTED and force:
+            notes.append(f"DECISION: abstain (no readable decision after {unreadable} tries)")
             return None, notes, n_calls
+        feedback = (f"Your last answer could not be read (attempt {unreadable}). Answer with ONE line and nothing else: "
+                    + ("" if force else "CALL|<tool>|<args>, or ") + "DECIDE|<reason>|yes, or DECIDE|<reason>|no.")
     notes.append("DECISION: abstain (loop exhausted)")
     return None, notes, n_calls

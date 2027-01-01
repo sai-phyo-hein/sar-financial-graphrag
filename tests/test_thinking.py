@@ -122,3 +122,50 @@ def test_a_refused_decision_is_named_once_and_not_repeated_for_ever(world):
     asked = [u for _, u in chat.prompts if "Your last DECIDE was refused" in u]
     assert len(asked) == 2 and "37.5 is in no tool result" in asked[0] and not any("37.5" in n for n in notes[:-1])
     assert not any("Tool result:" in u and "refused" in u for _, u in chat.prompts)          # it never becomes a note
+
+
+class Lines(list):
+    """A model that gives these answers to the prompts that ask for a decision, and repeats the last."""
+    def __init__(self, *answers):
+        super().__init__(answers)
+        self.prompts = []
+
+    def __call__(self, system, user, category=None, max_tokens=None):
+        self.prompts.append(user)
+        if "Write ONE line starting with 'NOTE|'" in user:
+            return f"NOTE|note {len(self.prompts)} on AAA", "stop"
+        return (self.pop(0) if len(self) > 1 else self[0]), "stop"
+
+
+def _run(world, *answers, **kw):
+    from sar_financial_graphrag.agents.loop import run_agent
+
+    from .test_agent_loop import _setup
+    chat, audit = Lines(*answers), {}
+    return (*run_agent("sar_graph", _setup(world), "TGT", world["t1"], "test", chat=chat, audit=audit), chat, audit)
+
+
+def test_an_unreadable_answer_is_told_so_and_can_be_repaired(world):
+    d, _, _, chat, audit = _run(world, "I think it will grow.", "DECIDE|TGT was 200 and AAA resolved yes|yes")
+    assert d == "yes" and audit["unreadable"] == 1 and "could not be read (attempt 1)" in chat.prompts[-1]
+
+
+def test_unreadable_answers_end_soon(world):
+    d, notes, _, chat, audit = _run(world, "I think it will grow.")
+    assert d is None and audit["unreadable"] == 3 and "no readable decision after 3 tries" in notes[-1]
+    assert sum("NEXT SINGLE LINE" in p.upper() or "No more calls" in p for p in chat.prompts) == 3
+
+
+def test_a_refusal_without_calls_left_can_be_rewritten(world, monkeypatch):
+    monkeypatch.setattr(cfg, "AGENT_MAX_TOOL_CALLS", 1)
+    d, _, _, chat, audit = _run(world, "DECIDE|TGT grew 37.5% like AAA which resolved yes|yes", "DECIDE|TGT was 200 and AAA resolved yes|yes")
+    assert d == "yes" and len(audit["rejected"]) == 1 and audit["forced"] and "CALL a tool first" not in chat.prompts[-1]
+
+
+def test_an_empty_sector_filter_does_not_say_that_no_case_exists(world):
+    from sar_financial_graphrag.agents.case_tools import tool_precedent_cases
+
+    from .test_agent_loop import _setup
+    _setup(world)
+    out = tool_precedent_cases("TGT", world["t1"], True, sector="auto")
+    assert "Only this filter is empty" in out and "pool is empty" not in out

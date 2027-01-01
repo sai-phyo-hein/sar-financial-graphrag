@@ -80,7 +80,8 @@ def tool_analogues(query_ticker, query_situation_date, k=None, sector=None, incl
         state["precedents"] = hits
     if not hits:
         return ("No resolved case is public before T-1" + (f" in sector '{sector}'" if sector else "")
-                + ". Drop the sector filter; if still empty there are no analogues for this target.")
+                + (". Only this filter is empty: the cases in your notes stay valid, and a call without sector= finds cases in every sector."
+                   if sector else "."))
     tally = Counter(c["result"] for _, c in hits)
     lines = [f"{len(hits)} most analogous resolved cases by factor profile (outcome public by T-1): "
              f"yes={tally.get('yes', 0)} no={tally.get('no', 0)}"]

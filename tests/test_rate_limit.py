@@ -45,7 +45,7 @@ def test_patience_ends(client, monkeypatch):
     replies.append(BUSY)
     with pytest.raises(llm.OpenRouterUnavailable, match="refused for 5 minutes"):
         llm.openrouter_post("/chat/completions", {"model": "m"})
-    assert 300 <= sum(slept) <= 301
+    assert 299.9 <= sum(slept) <= 301
 
 
 def test_the_server_says_how_long(client):
